@@ -87,6 +87,7 @@ export const TOOL_CHANNELS = {
     INSTALL_TOOL: "install-tool",
     UNINSTALL_TOOL: "uninstall-tool",
     GET_TOOL_WEBVIEW_HTML: "get-tool-webview-html",
+    GET_TOOL_ICON_SVG: "get-tool-icon-svg",
     GET_TOOL_CONTEXT: "get-tool-context",
     GET_TOOL_WEBVIEW_URL: "get-tool-webview-url",
     LOAD_LOCAL_TOOL: "load-local-tool",
@@ -95,6 +96,7 @@ export const TOOL_CHANNELS = {
     FETCH_REGISTRY_TOOLS: "fetch-registry-tools",
     GET_REGISTRY_ISSUES: "get-registry-issues",
     FETCH_COMMUNITY_LINKS: "fetch-community-links",
+    FETCH_SPONSORS: "fetch-sponsors",
     INSTALL_TOOL_FROM_REGISTRY: "install-tool-from-registry",
     CHECK_TOOL_UPDATES: "check-tool-updates",
     UPDATE_TOOL: "update-tool",
@@ -317,6 +319,13 @@ export const WORKER_CHANNELS = {
 // Power Platform API-related IPC channels
 export const POWERPLATFORM_CHANNELS = {
     REQUEST: "powerplatform.request",
+    REQUEST_RAW: "powerplatform.requestRaw",
+} as const;
+
+export const AZURE_CHANNELS = {
+    INVOKE: "azure:invoke",
+    CANCEL: "azure:cancel",
+    CHANGED: "azure:changed",
 } as const;
 
 // Protocol handler-related IPC channels

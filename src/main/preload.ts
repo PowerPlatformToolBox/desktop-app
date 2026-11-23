@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
     installTool: (packageName: string) => ipcRenderer.invoke(TOOL_CHANNELS.INSTALL_TOOL, packageName),
     uninstallTool: (packageName: string, toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.UNINSTALL_TOOL, packageName, toolId),
     getToolWebviewHtml: (packageName: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_WEBVIEW_HTML, packageName),
+    getToolIconSvg: (toolId: string, iconPath: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_ICON_SVG, toolId, iconPath),
     getToolContext: (packageName: string, connectionUrl?: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_CONTEXT, packageName, connectionUrl),
 
     // Tool Window Management (NEW - BrowserView based)
@@ -117,7 +118,16 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
         ipcRenderer.on(TOOL_WINDOW_CHANNELS.INVOCATION_BANNER_STATE, (_event, state) => callback(state));
     },
     /** Listen for multi-connection prompts triggered by an invocation that requires a secondary connection. */
-    onInvocationConnectionsPrompt: (callback: (prompt: { requestId: string; toolName: string; minConnections: number; maxConnections: number; inheritedConnectionIds: ConnectionIds }) => void) => {
+    onInvocationConnectionsPrompt: (
+        callback: (prompt: {
+            requestId: string;
+            toolName: string;
+            minConnections: number;
+            maxConnections: number;
+            inheritedConnectionIds: ConnectionIds;
+            apiFeatures?: import("../common/types/tool").ToolFeatures;
+        }) => void,
+    ) => {
         ipcRenderer.on(TOOL_WINDOW_CHANNELS.INVOCATION_PROMPT_CONNECTIONS, (_event, prompt) => callback(prompt));
     },
     /** Reply to a multi-connection prompt with the selected connection IDs (or null to cancel). */
@@ -178,6 +188,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
     fetchRegistryTools: (options?: { forceRefresh?: boolean }) => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_REGISTRY_TOOLS, options),
     getRegistryIssues: () => ipcRenderer.invoke(TOOL_CHANNELS.GET_REGISTRY_ISSUES),
     fetchCommunityLinks: () => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_COMMUNITY_LINKS),
+    fetchSponsors: () => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_SPONSORS),
     getKnownCapabilityTags: () => ipcRenderer.invoke(TOOL_CHANNELS.GET_KNOWN_CAPABILITY_TAGS),
     installToolFromRegistry: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.INSTALL_TOOL_FROM_REGISTRY, toolId),
     checkToolUpdates: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.CHECK_TOOL_UPDATES, toolId),

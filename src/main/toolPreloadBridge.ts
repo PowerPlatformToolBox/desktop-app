@@ -14,6 +14,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { ConnectionIds, ConnectionTarget } from "../common/connectionSlots";
 import { normalizeConnectionTarget } from "../common/connectionSlots";
 import {
+    AZURE_CHANNELS,
     CONNECTION_CHANNELS,
     DATAVERSE_CHANNELS,
     EVENT_CHANNELS,
@@ -27,9 +28,12 @@ import {
     WORKER_CHANNELS,
 } from "../common/ipc/channels";
 import { logInfo } from "../common/logger";
+import { createAzureAPI, type AzureAPI } from "../common/azureApi";
+import { createPowerPlatformRawClient, type PowerPlatformRawResponse } from "../common/powerplatformApi";
 import type { DataverseBatchRequest, EntityRelatedMetadataPath, EntityRelatedMetadataResponse } from "../common/types";
 import { createWorkerToolAPI } from "../common/types/workerToolApiClient";
 import type { WorkerToolEvent } from "../common/types/workerToolApi";
+import { toToolSafeConnection } from "../common/utils/toolSafeConnection";
 
 // Tool context received from main process
 let toolContext: Record<string, unknown> | null = null;
@@ -165,6 +169,10 @@ const POWER_PLATFORM_CATEGORIES: PowerPlatformCategory[] = [
 ];
 
 const buildPowerPlatformCategoryClient = (category: PowerPlatformCategory) => ({
+    Raw: createPowerPlatformRawClient(
+        (method, path, body, headers, connectionTarget, options) =>
+            ipcRenderer.invoke(POWERPLATFORM_CHANNELS.REQUEST_RAW, category, method, path, body, headers, connectionTarget, options) as Promise<PowerPlatformRawResponse>,
+    ),
     Get: (path = "", connectionTarget?: ConnectionTarget, headers?: Record<string, string>) =>
         ipcInvoke(POWERPLATFORM_CHANNELS.REQUEST, category, "GET" as PowerPlatformMethod, path, undefined, headers, connectionTarget),
     Post: (path = "", body?: unknown, connectionTarget?: ConnectionTarget, headers?: Record<string, string>) =>
@@ -185,55 +193,18 @@ const powerPlatformApi = POWER_PLATFORM_CATEGORIES.reduce(
     {} as Record<PowerPlatformCategory, ReturnType<typeof buildPowerPlatformCategoryClient>>,
 );
 
-type ToolSafeConnection = {
-    id: string;
-    name: string;
-    url: string;
-    environment: "Dev" | "Test" | "UAT" | "Production";
-    createdAt?: string;
-    lastUsedAt?: string;
-    isActive?: boolean;
-    category?: string;
-    environmentColor?: string;
-    categoryColor?: string;
-    enabledForPowerPlatformAPI?: boolean;
-    scopesForPowerPlatformAPI?: string[];
-};
-
-function toToolSafeConnection(connection: unknown): ToolSafeConnection | null {
-    if (!connection || typeof connection !== "object") {
-        return null;
-    }
-
-    const source = connection as Record<string, unknown>;
-    const environment = source.environment;
-
-    if (typeof source.id !== "string" || typeof source.name !== "string" || typeof source.url !== "string") {
-        return null;
-    }
-
-    if (environment !== "Dev" && environment !== "Test" && environment !== "UAT" && environment !== "Production") {
-        return null;
-    }
-
-    return {
-        id: source.id,
-        name: source.name,
-        url: source.url,
-        environment,
-        createdAt: typeof source.createdAt === "string" ? source.createdAt : undefined,
-        lastUsedAt: typeof source.lastUsedAt === "string" ? source.lastUsedAt : undefined,
-        isActive: typeof source.isActive === "boolean" ? source.isActive : undefined,
-        category: typeof source.category === "string" ? source.category : undefined,
-        environmentColor: typeof source.environmentColor === "string" ? source.environmentColor : undefined,
-        categoryColor: typeof source.categoryColor === "string" ? source.categoryColor : undefined,
-        enabledForPowerPlatformAPI: typeof source.enabledForPowerPlatformAPI === "boolean" ? source.enabledForPowerPlatformAPI : undefined,
-        scopesForPowerPlatformAPI:
-            Array.isArray(source.scopesForPowerPlatformAPI) && source.scopesForPowerPlatformAPI.every((scope) => typeof scope === "string") ? source.scopesForPowerPlatformAPI : undefined,
-    };
-}
-
 // Expose toolboxAPI to the tool window
+contextBridge.exposeInMainWorld(
+    "azureAPI",
+    createAzureAPI(
+        (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+        (listener) => {
+            const handler = (_event: Electron.IpcRendererEvent, payload: AzureAPI.ConnectionChangedEvent) => listener(payload);
+            ipcRenderer.on(AZURE_CHANNELS.CHANGED, handler);
+            return () => ipcRenderer.removeListener(AZURE_CHANNELS.CHANGED, handler);
+        },
+    ),
+);
 contextBridge.exposeInMainWorld("toolboxAPI", {
     workers: workerToolAPI,
     // Tool Info

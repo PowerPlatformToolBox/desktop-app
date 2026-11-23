@@ -63,7 +63,7 @@ import {
     setupKeyboardShortcuts,
     showHomePage,
 } from "./toolManagement";
-import { clearInstalledToolsDropdownFilters, loadSidebarTools, updateAllToolsFromSidebar } from "./toolsSidebarManagement";
+import { clearInstalledToolsDropdownFilters, dismissBulkUpdateStatus, loadSidebarTools, retryFailedToolUpdatesFromSidebar, updateAllToolsFromSidebar } from "./toolsSidebarManagement";
 
 /**
  * Initialize the application
@@ -363,6 +363,12 @@ function setupSidebarButtons(): void {
             });
         });
     }
+    document.getElementById("sidebar-bulk-update-retry")?.addEventListener("click", () => {
+        retryFailedToolUpdatesFromSidebar().catch((error) => {
+            logError(error instanceof Error ? error : new Error(String(error)));
+        });
+    });
+    document.getElementById("sidebar-bulk-update-dismiss")?.addEventListener("click", dismissBulkUpdateStatus);
 
     // Sidebar add connection button
     const sidebarAddConnectionBtn = document.getElementById("sidebar-add-connection-btn");

@@ -303,6 +303,8 @@ export interface ToolboxAPI {
     installTool: (packageName: string) => Promise<Tool>;
     uninstallTool: (packageName: string, toolId: string) => Promise<void>;
     getToolWebviewHtml: (packageName: string) => Promise<string | null>;
+    /** SVG markup of a tool's bundled icon (a path under its `dist/` folder), or null if unavailable. */
+    getToolIconSvg: (toolId: string, iconPath: string) => Promise<string | null>;
     getToolContext: (packageName: string, connectionUrl?: string, accessToken?: string) => Promise<ToolContext>;
     getLatestToolVersion: (packageName: string) => Promise<string | null>;
     updateTool: (packageName: string) => Promise<Tool>;
@@ -353,7 +355,16 @@ export interface ToolboxAPI {
     /** Subscribe to invocation banner state changes (main → renderer push). */
     onInvocationBannerState: (callback: (state: { visible: boolean; callerToolName?: string }) => void) => void;
     /** Subscribe to multi-connection prompts triggered when an invoked callee requires a secondary connection. */
-    onInvocationConnectionsPrompt: (callback: (prompt: { requestId: string; toolName: string; minConnections: number; maxConnections: number; inheritedConnectionIds: ConnectionIds }) => void) => void;
+    onInvocationConnectionsPrompt: (
+        callback: (prompt: {
+            requestId: string;
+            toolName: string;
+            minConnections: number;
+            maxConnections: number;
+            inheritedConnectionIds: ConnectionIds;
+            apiFeatures?: import("./tool").ToolFeatures;
+        }) => void,
+    ) => void;
     /** Provide the selected connection IDs in response to an INVOCATION_PROMPT_CONNECTIONS request (or null to cancel). */
     provideInvocationConnections: (requestId: string, result: { connectionIds: ConnectionIds; primaryConnectionId?: string | null; secondaryConnectionId?: string | null } | null) => Promise<void>;
     /**
@@ -412,6 +423,7 @@ export interface ToolboxAPI {
     fetchRegistryTools: (options?: { forceRefresh?: boolean }) => Promise<ToolRegistryEntry[]>;
     getRegistryIssues: () => Promise<MarketplaceSourceIssue[]>;
     fetchCommunityLinks: () => Promise<CommunityLinksCollection | null>;
+    fetchSponsors: () => Promise<unknown>;
     installToolFromRegistry: (toolId: string) => Promise<{ manifest: ToolManifest; tool: Tool }>;
     checkToolUpdates: (toolId: string) => Promise<{ hasUpdate: boolean; latestVersion?: string }>;
     isToolUpdating: (toolId: string) => Promise<boolean>;

@@ -4384,22 +4384,6 @@ body.dark-theme .search-filter-btn.active img {
     border-color: rgba(0, 120, 212, 0.4);
 }
 
-.tool-item-pptb.verified:not(.deprecated):not(.unsupported) {
-    background: rgba(0, 120, 212, 0.06);
-    border-color: rgba(0, 120, 212, 0.42);
-    box-shadow:
-        inset 3px 0 0 #0078d4,
-        0 3px 9px rgba(0, 120, 212, 0.12);
-}
-
-.tool-item-pptb.verified:not(.deprecated):not(.unsupported):hover {
-    background: rgba(0, 120, 212, 0.11);
-    border-color: rgba(0, 120, 212, 0.65);
-    box-shadow:
-        inset 3px 0 0 #0078d4,
-        0 5px 13px rgba(0, 120, 212, 0.18);
-}
-
 .tool-item-header-pptb {
     display: flex;
     align-items: center;
@@ -4447,8 +4431,8 @@ body.dark-theme .search-filter-btn.active img {
 }
 
 .tool-item-icon-img {
-    width: 20px;
-    height: 20px;
+    width: 25px;
+    height: 25px;
 }
 
 img.tool-item-icon-img {
@@ -4467,6 +4451,11 @@ img.tool-item-icon-img {
     mask-size: contain;
     -webkit-mask-position: center;
     mask-position: center;
+}
+
+/* Until applyToolIconMasks has set a mask, keep the placeholder empty instead of a solid square. */
+.pptb-svg-mask-icon:not([data-pptb-icon-state="mask"]):not([data-pptb-icon-state="url"]) {
+    background-color: transparent;
 }
 
 .tool-item-icon-text {
@@ -4812,22 +4801,6 @@ body.dark-theme .tool-mcp-headless-badge {
     border-color: rgba(0, 120, 212, 0.4);
 }
 
-.marketplace-item-pptb.verified:not(.deprecated):not(.unsupported) {
-    background: rgba(0, 120, 212, 0.06);
-    border-color: rgba(0, 120, 212, 0.42);
-    box-shadow:
-        inset 3px 0 0 #0078d4,
-        0 3px 9px rgba(0, 120, 212, 0.12);
-}
-
-.marketplace-item-pptb.verified:not(.deprecated):not(.unsupported):hover {
-    background: rgba(0, 120, 212, 0.11);
-    border-color: rgba(0, 120, 212, 0.65);
-    box-shadow:
-        inset 3px 0 0 #0078d4,
-        0 5px 13px rgba(0, 120, 212, 0.18);
-}
-
 .marketplace-item-header-pptb {
     display: flex;
     align-items: center;
@@ -5130,6 +5103,115 @@ body.dark-theme .sidebar-icon-btn:hover {
 .sidebar-icon-btn:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+}
+
+.sidebar-update-all-tools-btn {
+    width: auto;
+    gap: 6px;
+    padding: 5px 8px;
+    background: transparent;
+    color: var(--text-color);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.sidebar-installed-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.sidebar-update-available-status {
+    color: #8a8886;
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+.sidebar-update-available-status[hidden] {
+    display: none;
+}
+
+.sidebar-bulk-update-status {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 10px 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--card-background);
+    color: var(--text-color);
+    font-size: 12px;
+}
+
+.sidebar-bulk-update-status[hidden],
+.sidebar-bulk-update-status [hidden] {
+    display: none;
+}
+
+.sidebar-bulk-update-status-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.sidebar-bulk-update-status progress {
+    width: 100%;
+    height: 5px;
+    accent-color: var(--primary-color);
+}
+
+.sidebar-bulk-update-status details {
+    color: var(--text-color);
+}
+
+.sidebar-bulk-update-status summary {
+    cursor: pointer;
+    color: var(--primary-color);
+}
+
+.sidebar-bulk-update-status ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.sidebar-bulk-update-retry {
+    flex-shrink: 0;
+    padding: 3px 7px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--primary-color);
+    font: inherit;
+    cursor: pointer;
+}
+
+.sidebar-bulk-update-retry:hover {
+    border-color: var(--primary-color);
+    background: rgba(0, 120, 212, 0.08);
+}
+
+.tool-item-batch-status {
+    margin-top: 4px;
+    color: var(--secondary-text-color, #605e5c);
+    font-size: 11px;
+}
+
+.tool-item-batch-status[data-status="failed"],
+.tool-item-batch-status[data-status="check-failed"] {
+    color: var(--error-color, #d13438);
+}
+
+.tool-item-batch-status[data-status="updated"] {
+    color: var(--success-color, #107c10);
 }
 
 .connection-item-top-tags {
@@ -7708,6 +7790,12 @@ body.dark-theme .global-search-item-badge.badge-settings {
 
 .mcp-invocation-modal-header {
     padding: 14px 16px;
+
+    h3 {
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.4;
+    }
 }
 
 .mcp-invocation-modal-body {
@@ -7715,6 +7803,45 @@ body.dark-theme .global-search-item-badge.badge-settings {
     padding: 16px;
     display: grid;
     gap: 12px;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    .empty-state p {
+        margin: 0;
+        font-size: inherit;
+        font-weight: inherit;
+        line-height: inherit;
+    }
+
+    pre {
+        font-size: inherit;
+        line-height: inherit;
+    }
+}
+
+.mcp-invocation-summary {
+    display: grid;
+    gap: 12px 16px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+
+    @media (max-width: 760px) {
+        grid-template-columns: 1fr;
+    }
+
+    > div {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    strong {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary, #8a8886);
+    }
 }
 
 .mcp-modal-section {

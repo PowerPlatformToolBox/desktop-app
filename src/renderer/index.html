@@ -110,13 +110,29 @@
                 <!-- Tools Sidebar -->
                 <div class="sidebar-content active" id="sidebar-tools">
                     <div class="sidebar-header">
-                        <h2 class="sidebar-title">INSTALLED</h2>
+                        <div class="sidebar-installed-heading">
+                            <h2 class="sidebar-title">INSTALLED</h2>
+                            <span id="sidebar-update-available-status" class="sidebar-update-available-status" hidden></span>
+                        </div>
                         <div class="sidebar-header-actions">
-                            <button id="sidebar-update-all-tools-btn" class="sidebar-icon-btn" title="Update all tools" aria-label="Update all tools" style="display: none">
+                            <button id="sidebar-update-all-tools-btn" class="sidebar-icon-btn sidebar-update-all-tools-btn" title="Update all tools" aria-label="Update All" style="display: none">
                                 <img id="update-all-tools-icon" width="16" height="16" alt="" aria-hidden="true" />
+                                <span>Update All</span>
                             </button>
                         </div>
                     </div>
+                    <section id="sidebar-bulk-update-status" class="sidebar-bulk-update-status" aria-live="polite" aria-atomic="true" hidden>
+                        <div class="sidebar-bulk-update-status-header">
+                            <span id="sidebar-bulk-update-message"></span>
+                            <button id="sidebar-bulk-update-retry" class="sidebar-bulk-update-retry" type="button" hidden>Retry failed</button>
+                            <button id="sidebar-bulk-update-dismiss" class="sidebar-icon-btn" type="button" aria-label="Dismiss update summary" title="Dismiss update summary" hidden>&times;</button>
+                        </div>
+                        <progress id="sidebar-bulk-update-progress" max="1" value="0" aria-label="Update progress" hidden></progress>
+                        <details id="sidebar-bulk-update-details" hidden>
+                            <summary>View update details</summary>
+                            <ul id="sidebar-bulk-update-failures"></ul>
+                        </details>
+                    </section>
                     <div class="sidebar-search-bar">
                         <div class="sidebar-search-input-wrapper">
                             <input type="text" id="tools-search-input" class="search-input" placeholder="Search installed tools..." />
@@ -579,30 +595,50 @@
                             <p class="homepage-hero-tagline">A universal desktop app for Power Platform development tools. Build, manage, and deploy with ease.</p>
 
                             <!-- New Tools Notification Bar -->
-                            <div class="new-tools-notification" id="new-tools-notification" style="display: none">
+                            <button type="button" class="new-tools-notification fluent-button" id="new-tools-notification" style="display: none">
                                 <img id="new-tools-icon" class="new-tools-icon" src="icons/dark/star-filled.svg" alt="New tool icon" />
                                 <span class="new-tools-label">New!</span>
                                 <span class="new-tools-message" id="new-tools-message"></span>
-                            </div>
+                            </button>
 
                             <div class="homepage-hero-stats">
-                                <div class="hero-stat">
-                                    <span class="hero-stat-value" id="stat-installed-count">0</span>
+                                <button type="button" class="hero-stat fluent-button" id="stat-installed" title="Browse installed tools">
+                                    <span class="hero-stat-value is-loading" id="stat-installed-count" aria-busy="true">Loading</span>
                                     <span class="hero-stat-label">Tools Installed</span>
-                                </div>
-                                <div class="hero-stat">
-                                    <span class="hero-stat-value" id="stat-available-count">0</span>
+                                </button>
+                                <button type="button" class="hero-stat fluent-button" id="stat-available" title="Browse all marketplace tools">
+                                    <span class="hero-stat-value is-loading" id="stat-available-count" aria-busy="true">Loading</span>
                                     <span class="hero-stat-label">Available Tools</span>
-                                </div>
-                                <div class="hero-stat">
-                                    <span class="hero-stat-value" id="stat-connections-count">0</span>
+                                </button>
+                                <button type="button" class="hero-stat fluent-button" id="stat-mcp" title="Browse MCP-enabled marketplace tools">
+                                    <span class="hero-stat-value is-loading" id="stat-mcp-count" aria-busy="true">Loading</span>
+                                    <span class="hero-stat-label">MCP Enabled Tools</span>
+                                </button>
+                                <button type="button" class="hero-stat fluent-button" id="stat-connections" title="Manage connections">
+                                    <span class="hero-stat-value is-loading" id="stat-connections-count" aria-busy="true">Loading</span>
                                     <span class="hero-stat-label">Connections</span>
+                                </button>
+                            </div>
+                            <div class="homepage-getting-started">
+                                <div class="homepage-onboarding-card" id="homepage-first-tool" hidden>
+                                    <h3>Start with your first tool</h3>
+                                    <p>Explore the marketplace to find tools for your Power Platform work.</p>
+                                    <button type="button" class="fluent-button fluent-button-primary" id="homepage-install-first-btn">Install your first tool</button>
+                                </div>
+                                <div class="homepage-onboarding-card" id="homepage-first-connection" hidden>
+                                    <h3>Connect to your environment</h3>
+                                    <p>Add a Dataverse connection to use tools with your environment.</p>
+                                    <button type="button" class="fluent-button fluent-button-primary" id="homepage-add-first-connection-btn">Add connection</button>
                                 </div>
                             </div>
                         </section>
 
                         <!-- Quick Access Tools Section -->
                         <section class="quick-tools-section">
+                            <div class="homepage-quick-access-header">
+                                <h2>Quick access</h2>
+                                <button type="button" class="fluent-button fluent-button-secondary" id="homepage-updates-btn">Updates available</button>
+                            </div>
                             <div class="quick-tools-grid">
                                 <!-- Favorite Tools Column -->
                                 <div class="quick-tools-column">
@@ -779,7 +815,7 @@
         <!-- Footer with connection status -->
         <footer class="app-footer">
             <div class="footer-content">
-                <span id="connection-status" class="connection-status">No active connection</span>
+                <span id="connection-status" class="connection-status" hidden></span>
                 <div id="connection-slot-squares" class="connection-slot-squares" role="toolbar" aria-label="Additional connections" aria-live="polite"></div>
             </div>
             <div class="footer-content-right">
