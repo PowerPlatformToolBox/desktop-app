@@ -1,13 +1,14 @@
 /**
  * Connection provider types
  *
- * Extensions can contribute connection providers in addition to tools. A connection provider
+ * Connection provider extensions are separate from tools. A connection provider
  * lists connections and acquires access tokens for them. Providers run in an isolated Electron
  * utility process and talk to the host through a small RPC bridge.
  *
  * An extension declares its providers in package.json:
  *
  * ```json
+ * "pptbExtensionKind": "connection-provider",
  * "pptbConnectionProviders": [
  *     { "id": "data8", "displayName": "Data8", "main": "dist/provider.js" }
  * ]

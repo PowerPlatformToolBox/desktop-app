@@ -599,6 +599,17 @@ export class SettingsManager {
         }
     }
 
+    removeExtensionConnectionSlots(extensionId: string): void {
+        const prefix = `ext:${extensionId}/`;
+        const allSlots = this.store.get("toolConnectionSlots") || {};
+        const toolIds = new Set([...Object.keys(allSlots), ...Object.keys(this.getAllToolConnections()), ...Object.keys(this.getAllToolSecondaryConnections())]);
+        for (const toolId of toolIds) {
+            const slots = this.getToolConnectionSlots(toolId);
+            const updated = slots.map((id) => (id?.startsWith(prefix) ? null : id));
+            if (updated.some((id, index) => id !== slots[index])) this.setToolConnectionSlots(toolId, updated);
+        }
+    }
+
     reconcileToolConnectionSlots(validConnectionIds: ReadonlySet<string>): void {
         const allSlots = this.store.get("toolConnectionSlots") || {};
         const toolIds = new Set([...Object.keys(allSlots), ...Object.keys(this.getAllToolConnections()), ...Object.keys(this.getAllToolSecondaryConnections())]);

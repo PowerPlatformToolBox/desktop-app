@@ -22,6 +22,7 @@ import {
 } from "../../common/types";
 import { resolveReviewVersion } from "../../common/utils/toolReview";
 import { readWorkerMetadata } from "../utils/workerMetadata";
+import { validateToolPackageKind } from "../utils/extensionPackage";
 import { InstallIdManager } from "./installIdManager";
 import { ProxyManager } from "./proxyManager";
 import { ToolRegistryManager } from "./toolRegistryManager";
@@ -32,6 +33,7 @@ import { VersionManager } from "./versionManager";
  */
 interface ToolPackageJson {
     name: string;
+    pptbExtensionKind?: unknown;
     /** Connection providers contributed by the extension (see docs/CONNECTION_PROVIDERS.md) */
     pptbConnectionProviders?: unknown[];
     version?: string;
@@ -158,6 +160,10 @@ export class ToolManager extends EventEmitter {
             if (manifest.source === "npm") {
                 if (!manifest.packageName) throw new Error(`Npm tool ${toolId} is missing its package name`);
                 return this.loadNpmTool(manifest.packageName);
+            }
+            const packageJsonPath = path.join(manifest.installPath, "package.json");
+            if (fs.existsSync(packageJsonPath)) {
+                validateToolPackageKind(JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")));
             }
             const tool = this.loadToolFromManifest(manifest);
 
@@ -790,6 +796,7 @@ export class ToolManager extends EventEmitter {
         } catch (error) {
             throw new Error(`Failed to read or parse package.json: ${(error as Error).message}`);
         }
+        validateToolPackageKind(packageJson);
 
         // Verify required fields
         if (!packageJson.name) {
@@ -1030,6 +1037,7 @@ export class ToolManager extends EventEmitter {
         } catch (error) {
             throw new Error(`Failed to read or parse package.json: ${(error as Error).message}`);
         }
+        validateToolPackageKind(packageJson);
 
         // Verify required fields
         if (!packageJson.name) {

@@ -2,7 +2,8 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { validatePackageJson, validatePPTBConfig } from "./validate";
+import { validateConnectionProviderPackageJson, validatePackageJson, validatePPTBConfig } from "./validate";
+import { validateConnectionProviderFiles } from "./extensionFiles";
 
 async function main(): Promise<void> {
     const cwd = process.cwd();
@@ -21,13 +22,21 @@ async function main(): Promise<void> {
     }
 
     const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
-    const packageResult = await validatePackageJson(packageJson, { skipUrlChecks: false });
+    const isExtension = Object.prototype.hasOwnProperty.call(packageJson, "pptbExtensionKind");
+    const extensionResult = isExtension ? validateConnectionProviderPackageJson(packageJson) : undefined;
+    const packageResult = extensionResult ?? (await validatePackageJson(packageJson, { skipUrlChecks: false }));
+    if (extensionResult?.packageInfo) {
+        extensionResult.errors.push(...validateConnectionProviderFiles(cwd, extensionResult.packageInfo.pptbConnectionProviders));
+        extensionResult.valid = extensionResult.errors.length === 0;
+    }
 
     console.log("\n📦 package.json validation");
     printResult(packageResult);
 
     const pptbConfigPath = path.join(cwd, "pptb.config.json");
-    if (fs.existsSync(pptbConfigPath)) {
+    if (isExtension && fs.existsSync(pptbConfigPath)) {
+        console.log("\nℹ️  pptb.config.json is for tools and is not validated for connection provider extensions");
+    } else if (fs.existsSync(pptbConfigPath)) {
         const pptbConfig = JSON.parse(fs.readFileSync(pptbConfigPath, "utf-8"));
         const configResult = validatePPTBConfig(pptbConfig, packageJson);
         console.log("\n⚙️  pptb.config.json validation");

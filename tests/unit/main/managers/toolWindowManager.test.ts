@@ -25,6 +25,18 @@ function createManager() {
 }
 
 describe("ToolWindowManager connection slot routing", () => {
+    it("disconnects removed extension slots while keeping other slots intact", async () => {
+        const { manager } = createManager();
+        const view = new BrowserView();
+        (manager as any).toolViews.set("tool-1", view);
+        (manager as any).toolConnectionInfo.set("tool-1", {
+            connectionIds: ["ext:removed/a:one", "ext:removed2/a:one", "ext:removed/b:two"],
+            impersonatedUsers: [null, null, null],
+        });
+        await manager.removeExtensionConnections("removed");
+        expect(view.webContents.send).toHaveBeenCalledWith("toolbox:context", expect.objectContaining({ connectionIds: [null, "ext:removed2/a:one", null] }));
+    });
+
     it("releases connection blockers as soon as a tool closes", async () => {
         const { manager, terminalManager } = createManager();
         const view = new BrowserView();

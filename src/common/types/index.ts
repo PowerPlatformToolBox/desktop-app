@@ -39,3 +39,4 @@ export * from "./toolReport";
 
 // Tool idea types
 export * from "./toolIdea";
+export * from "./extension";

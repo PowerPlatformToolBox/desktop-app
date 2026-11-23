@@ -1100,6 +1100,27 @@ export class ToolWindowManager {
         return `Cannot delete this connection because it is assigned to open tools: ${uniqueToolNames.join(", ")}. Close those tools or remove the connection from them first.`;
     }
 
+    async removeUnavailableConnections(connectionIds: ReadonlySet<string>): Promise<void> {
+        for (const [instanceId, info] of this.toolConnectionInfo.entries()) {
+            if (!info.connectionIds.some((id) => id !== null && connectionIds.has(id))) continue;
+            await this.updateToolConnections(
+                instanceId,
+                info.connectionIds.map((id) => (id && connectionIds.has(id) ? null : id)),
+            );
+        }
+    }
+
+    async removeExtensionConnections(extensionId: string): Promise<void> {
+        const prefix = `ext:${extensionId}/`;
+        const ids = new Set<string>();
+        for (const info of this.toolConnectionInfo.values()) {
+            for (const id of info.connectionIds) {
+                if (id?.startsWith(prefix)) ids.add(id);
+            }
+        }
+        await this.removeUnavailableConnections(ids);
+    }
+
     getImpersonatedUserByWebContents(webContentsId: number, connectionTarget: ConnectionTarget = "primary"): DataverseUser | null {
         const targetIndex = normalizeConnectionTarget(connectionTarget);
         for (const [instanceId, toolView] of this.toolViews.entries()) {

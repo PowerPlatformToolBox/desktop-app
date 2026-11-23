@@ -42,13 +42,32 @@ export interface ToolPackageJson {
     icon?: string;
     configurations?: Configurations;
     features?: Features;
+    pptbExtensionKind?: unknown;
+    pptbConnectionProviders?: unknown;
+}
+
+export interface ConnectionProviderDeclaration {
+    id: string;
+    main: string;
+    displayName?: string;
+}
+
+export interface ConnectionProviderPackageJson {
+    name: string;
+    version: string;
+    pptbExtensionKind: "connection-provider";
+    pptbConnectionProviders: ConnectionProviderDeclaration[];
 }
 
 export interface ValidationResult {
     valid: boolean;
     errors: string[];
     warnings: string[];
-    packageInfo?: ToolPackageJson | PPTBConfig; // present when valid, used for passing info from package.json validation to CLI for pptb.config.json validation
+    packageInfo?: ToolPackageJson | ConnectionProviderPackageJson | PPTBConfig; // present when valid, used for passing info from package.json validation to CLI for pptb.config.json validation
+}
+
+export interface ConnectionProviderValidationResult extends ValidationResult {
+    packageInfo?: ConnectionProviderPackageJson;
 }
 
 export interface ValidatePackageJsonOptions {
@@ -306,11 +325,55 @@ function validateJsonSchemaProperties(fieldName: string, properties: unknown, er
 // validatePackageJson
 // ---------------------------------------------------------------------------
 
+/** Validates the desktop connection-provider manifest contract without applying tool intake rules. */
+export function validateConnectionProviderPackageJson(value: unknown): ConnectionProviderValidationResult {
+    const errors: string[] = [];
+    const declarations: ConnectionProviderDeclaration[] = [];
+    if (!isRecord(value)) return { valid: false, errors: ["package.json must contain an object"], warnings: [] };
+    if (value.pptbExtensionKind !== "connection-provider") errors.push("Package must declare pptbExtensionKind as connection-provider");
+    if (typeof value.name !== "string" || !value.name.trim()) errors.push("package.json must contain a package name");
+    if (typeof value.version !== "string" || !value.version.trim()) errors.push("package.json must contain a version");
+    const providers = value.pptbConnectionProviders;
+    if (!Array.isArray(providers) || providers.length === 0) {
+        errors.push("A connection provider package must declare at least one provider");
+    } else {
+        const ids = new Set<string>();
+        for (const [index, declaration] of providers.entries()) {
+            if (!isRecord(declaration)) {
+                errors.push(`Connection provider declaration at index ${index} must be an object`);
+                continue;
+            }
+            const id = declaration.id;
+            if (!matchesEntireString(id, /^[A-Za-z0-9._-]{1,64}$/)) errors.push(`Connection provider ID at index ${index} is invalid`);
+            else if (ids.has(id)) errors.push(`Duplicate connection provider ID: ${id}`);
+            else ids.add(id);
+            const main = declaration.main;
+            if (typeof main !== "string" || !main.trim() || main.startsWith("/") || /^[A-Za-z]:/.test(main) || main.includes("\\") || main.split("/").includes("..")) {
+                errors.push(`Provider ${typeof id === "string" ? id : index} must have a relative module path inside the package`);
+            }
+            if (declaration.displayName !== undefined && (typeof declaration.displayName !== "string" || !declaration.displayName.trim())) {
+                errors.push(`Provider ${typeof id === "string" ? id : index} displayName must be a non-empty string`);
+            }
+            if (typeof id === "string" && typeof main === "string") {
+                declarations.push({ id, main, ...(typeof declaration.displayName === "string" ? { displayName: declaration.displayName } : {}) });
+            }
+        }
+    }
+    const packageInfo: ConnectionProviderPackageJson | undefined =
+        errors.length === 0 && typeof value.name === "string" && typeof value.version === "string"
+            ? { name: value.name, version: value.version, pptbExtensionKind: "connection-provider", pptbConnectionProviders: declarations }
+            : undefined;
+    return { valid: errors.length === 0, errors, warnings: [], packageInfo };
+}
+
 export async function validatePackageJson(packageJson: ToolPackageJson, options: ValidatePackageJsonOptions = {}): Promise<ValidationResult> {
     const { skipUrlChecks = false } = options;
     const errors: string[] = [];
     const warnings: string[] = [];
 
+    if (packageJson.pptbExtensionKind !== undefined || packageJson.pptbConnectionProviders !== undefined) {
+        errors.push("Tool packages cannot declare an extension kind or connection providers");
+    }
     if (!packageJson.name || typeof packageJson.name !== "string") {
         errors.push("Package name is required and must be a string");
     }

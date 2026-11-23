@@ -29,6 +29,7 @@ import {
 import { compareVersions } from "../../common/utils/version";
 import { AZURE_BLOB_BASE_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from "../constants";
 import { loadOfflineMockRegistryTools, OfflineMockRegistryTool } from "../utils/mockRegistry";
+import { validateToolPackageKind } from "../utils/extensionPackage";
 import { normalizeWorkerMetadata, readWorkerMetadata } from "../utils/workerMetadata";
 import { InstallIdManager } from "./installIdManager";
 import { mapIdeas, mapIdeaVoteResult, validateIdeaId, validateIdeaSubmission } from "../../common/utils/ideas";
@@ -954,6 +955,7 @@ export class ToolRegistryManager extends EventEmitter {
         }
 
         const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
+        validateToolPackageKind(packageJson);
         const workers = readWorkerMetadata(toolPath, packageJson);
         if (workers && tool.minAPI !== undefined && tool.minAPI !== packageJson.features.minAPI) {
             throw new Error("Registry minAPI does not match worker package.json features.minAPI");

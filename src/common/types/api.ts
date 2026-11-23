@@ -9,6 +9,7 @@ import { CommunityLinksCollection } from "./communityLinks";
 import { DataverseBatchRequest, DataverseBatchResult, DataverseExecuteRequest, DataverseHeaderConsentDecision, DataverseHeaderConsentRequest, DataverseUser, DataverseUserPage } from "./dataverse";
 import { Connection } from "./connection";
 import { ConnectionProviderInfo } from "./connectionProvider";
+import { ExtensionCatalog, InstalledExtension } from "./extension";
 import { CspConsentRecord, DataverseHeaderConsentRecord, LastUsedToolEntry, LastUsedToolUpdate, MarketplaceSourceIssue, ProxySettings, UserSettings } from "./settings";
 import { Terminal, TerminalOptions } from "./terminal";
 import { CapabilityTagEntry, MyToolRating, Tool, ToolContext, ToolManifest, ToolRatingAggregate, ToolReviewContext, ToolRegistryEntry, ToolSettings } from "./tool";
@@ -266,6 +267,17 @@ export interface SplitLayoutAPI {
  * Main ToolboxAPI interface
  */
 export interface ToolboxAPI {
+    extensions: {
+        list: () => Promise<InstalledExtension[]>;
+        loadLocal: (rootPath: string) => Promise<InstalledExtension>;
+        reload: (id: string) => Promise<void>;
+        unload: (id: string) => Promise<void>;
+        refreshProvider: (id: string) => Promise<void>;
+        catalog: () => Promise<ExtensionCatalog>;
+        install: (sourceId: string, id: string, version: string) => Promise<InstalledExtension>;
+        installNpm: (packageName: string) => Promise<InstalledExtension>;
+        update: (id: string) => Promise<InstalledExtension>;
+    };
     getUserSettings: () => Promise<UserSettings>;
     updateUserSettings: (settings: Partial<UserSettings>) => Promise<void>;
     getSetting: (key: string) => Promise<unknown>;

@@ -302,6 +302,26 @@ describe("ConnectionsManager", () => {
             expect(manager.getConnectionById(externalId)!.accessToken).toBeUndefined();
         });
 
+        it("clears an unavailable extension's cached tokens without affecting other extensions", async () => {
+            await manager.getExternalAccessToken(externalId);
+            manager.setExternalConnectionSource(null);
+            manager.removeExtensionConnectionOverlays("my-ext-other");
+            manager.setExternalConnectionSource({
+                getConnections: () => [makeExternal()],
+                getConnectionById: (id: string) => (id === externalId ? makeExternal() : null),
+                authenticate,
+            });
+            expect(manager.getConnectionById(externalId)?.accessToken).toBe("provider-token");
+            manager.setExternalConnectionSource(null);
+            manager.removeExtensionConnectionOverlays("my-ext");
+            manager.setExternalConnectionSource({
+                getConnections: () => [makeExternal()],
+                getConnectionById: (id: string) => (id === externalId ? makeExternal() : null),
+                authenticate,
+            });
+            expect(manager.getConnectionById(externalId)?.accessToken).toBeUndefined();
+        });
+
         it("rejects unknown external connections", async () => {
             await expect(manager.getExternalAccessToken("ext:my-ext/data8:missing")).rejects.toThrow();
         });

@@ -218,7 +218,12 @@ export class ConnectionProviderManager extends EventEmitter {
             if (runtime.extensionId !== extensionId) continue;
             stops.push(this.stopProvider(runtime, "Provider was unregistered"));
             this.providers.delete(runtime.key);
-            if (notify && runtime.connections.length > 0) this.emit("connections-changed", runtime.key);
+            if (notify && runtime.connections.length > 0)
+                this.emit(
+                    "connections-changed",
+                    runtime.key,
+                    runtime.connections.map((connection) => connection.id),
+                );
         }
         await Promise.all(stops);
     }
@@ -304,17 +309,23 @@ export class ConnectionProviderManager extends EventEmitter {
     }
 
     private async refreshProvider(runtime: ProviderRuntime): Promise<void> {
+        let removedIds: string[] = [];
         try {
             // Listing connections may require the provider to sign the user in interactively
             const result = await this.call(runtime, "getConnections", [], this.authenticateTimeoutMs);
-            runtime.connections = this.normalizeConnections(runtime, result);
+            const connections = this.normalizeConnections(runtime, result);
+            const currentIds = new Set(connections.map((connection) => connection.id));
+            removedIds = runtime.connections.filter((connection) => !currentIds.has(connection.id)).map((connection) => connection.id);
+            runtime.connections = connections;
+            runtime.status = "ready";
             runtime.error = undefined;
             logInfo(`[ConnectionProviders] ${runtime.key} returned ${runtime.connections.length} connection(s)`);
         } catch (error) {
+            runtime.status = "error";
             runtime.error = errorMessage(error);
             logError(`[ConnectionProviders] Failed to load connections from ${runtime.key}`, error);
         }
-        if (this.providers.get(runtime.key) === runtime) this.emit("connections-changed", runtime.key);
+        if (this.providers.get(runtime.key) === runtime) this.emit("connections-changed", runtime.key, removedIds);
     }
 
     private normalizeConnections(runtime: ProviderRuntime, raw: unknown): Connection[] {

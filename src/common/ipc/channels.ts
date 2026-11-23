@@ -65,6 +65,18 @@ export const CONNECTION_CHANNELS = {
     REFRESH_CONNECTION_PROVIDERS: "refresh-connection-providers",
 } as const;
 
+export const EXTENSION_CHANNELS = {
+    LIST: "extensions:list",
+    LOAD_LOCAL: "extensions:load-local",
+    RELOAD: "extensions:reload",
+    UNLOAD: "extensions:unload",
+    REFRESH_PROVIDER: "extensions:refresh-provider",
+    CATALOG: "extensions:catalog",
+    INSTALL: "extensions:install",
+    INSTALL_NPM: "extensions:install-npm",
+    UPDATE: "extensions:update",
+} as const;
+
 // Tool-related IPC channels
 export const TOOL_CHANNELS = {
     GET_ALL_TOOLS: "get-all-tools",

@@ -11,6 +11,7 @@ import {
     parseExternalConnectionId,
     readConnectionProviderDeclarations,
 } from "../../../../src/main/managers/connectionProviderManager";
+import { validateConnectionProviderPackage, validateToolPackageKind } from "../../../../src/main/utils/extensionPackage";
 
 jest.mock("../../../../src/common/logger", () => ({ logInfo: jest.fn(), logWarn: jest.fn(), logError: jest.fn() }));
 
@@ -89,6 +90,58 @@ function createExtensionFolder(packageJson: object, files: Record<string, string
 }
 
 describe("connection provider helpers", () => {
+    it("validates a provider-only package without an HTML entry point", () => {
+        const dir = createExtensionFolder({
+            name: "example",
+            version: "1.0.0",
+            pptbExtensionKind: "connection-provider",
+            pptbConnectionProviders: [{ id: "example", main: "provider.js" }],
+        });
+        expect(validateConnectionProviderPackage(dir)).toEqual({
+            name: "example",
+            version: "1.0.0",
+            providers: [{ id: "example", main: "provider.js", displayName: "example" }],
+        });
+    });
+
+    it("rejects tool packages that declare connection providers", () => {
+        expect(() => validateToolPackageKind({ pptbConnectionProviders: [] })).toThrow("Tool packages cannot");
+        expect(() => validateToolPackageKind({ pptbExtensionKind: "connection-provider" })).toThrow("Tool packages cannot");
+        expect(() => validateToolPackageKind({ name: "tool" })).not.toThrow();
+    });
+
+    it("rejects duplicate provider IDs and paths outside the package", () => {
+        const duplicate = createExtensionFolder({
+            name: "example",
+            version: "1.0.0",
+            pptbExtensionKind: "connection-provider",
+            pptbConnectionProviders: [
+                { id: "same", main: "provider.js" },
+                { id: "same", main: "provider.js" },
+            ],
+        });
+        expect(() => validateConnectionProviderPackage(duplicate)).toThrow("Duplicate connection provider ID");
+
+        const outside = createExtensionFolder({
+            name: "example",
+            version: "1.0.0",
+            pptbExtensionKind: "connection-provider",
+            pptbConnectionProviders: [{ id: "example", main: "../provider.js" }],
+        });
+        expect(() => validateConnectionProviderPackage(outside)).toThrow("inside the package");
+    });
+
+    (process.platform === "win32" ? it.skip : it)("rejects provider module symlinks that escape the package", () => {
+        const dir = createExtensionFolder({
+            name: "example",
+            version: "1.0.0",
+            pptbExtensionKind: "connection-provider",
+            pptbConnectionProviders: [{ id: "example", main: "outside.js" }],
+        });
+        fs.symlinkSync(__filename, path.join(dir, "outside.js"));
+        expect(() => validateConnectionProviderPackage(dir)).toThrow("inside the package");
+    });
+
     it("round-trips external connection IDs, keeping colons in the provider's ID", () => {
         const id = buildExternalConnectionId("ext_a/data8", "client:conn");
         expect(id).toBe("ext:ext_a/data8:client:conn");
@@ -140,8 +193,38 @@ describe("ConnectionProviderManager", () => {
         expect(connections.map((c) => c.id)).toEqual(["ext:local-ext/data8:a", "ext:local-ext/data8:c"]);
         expect(connections[0]).toMatchObject({ url: "https://a.crm.dynamics.com", environment: "Dev", category: "Client A", authenticationType: "external", readOnly: true, providerName: "Data8" });
         expect(connections[1]).toMatchObject({ environment: "Production", category: "Data8" });
-        expect(changed).toHaveBeenCalledWith("local-ext/data8");
+        expect(changed).toHaveBeenCalledWith("local-ext/data8", []);
         expect(manager.getProviders()).toEqual([expect.objectContaining({ id: "local-ext/data8", status: "ready", connectionCount: 2 })]);
+    });
+
+    it("reports a failed connection refresh and returns to ready after retry", async () => {
+        let fail = true;
+        createManager(() => ({
+            getConnections: async () => {
+                if (fail) throw new Error("Provider sign-in failed");
+                return [{ id: "a", name: "A", url: "https://a.crm.dynamics.com" }];
+            },
+            authenticate: async () => ({ accessToken: "t", expiresOn: "2030-01-01T00:00:00Z" }),
+        }));
+        await manager.registerExtension("local-ext", extensionDir());
+        expect(manager.getProviders()).toEqual([expect.objectContaining({ status: "error", error: "Provider sign-in failed", connectionCount: 0 })]);
+        fail = false;
+        await manager.refreshConnections("local-ext/data8");
+        expect(manager.getProviders()).toEqual([expect.objectContaining({ status: "ready", error: undefined, connectionCount: 1 })]);
+    });
+
+    it("reports removed connection IDs when a successful refresh changes the list", async () => {
+        let visible = true;
+        createManager(() => ({
+            getConnections: async () => (visible ? [{ id: "a", name: "A", url: "https://a.crm.dynamics.com" }] : []),
+            authenticate: async () => null,
+        }));
+        await manager.registerExtension("local-ext", extensionDir());
+        const changed = jest.fn();
+        manager.on("connections-changed", changed);
+        visible = false;
+        await manager.refreshConnections("local-ext/data8");
+        expect(changed).toHaveBeenCalledWith("local-ext/data8", ["ext:local-ext/data8:a"]);
     });
 
     it("routes authentication to the provider, bridging host prompts and Entra token requests", async () => {
@@ -242,7 +325,7 @@ describe("ConnectionProviderManager", () => {
 
         expect(manager.getConnections()).toHaveLength(0);
         expect(fake.processes[0].killed).toBe(true);
-        expect(changed).toHaveBeenCalledWith("local-ext/data8");
+        expect(changed).toHaveBeenCalledWith("local-ext/data8", ["ext:local-ext/data8:a"]);
     });
 
     it("rejects pending calls and restarts the process after it crashes", async () => {

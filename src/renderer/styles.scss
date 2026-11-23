@@ -3,6 +3,223 @@
 @use "./styles/mixins" as *;
 @use "./styles/homepage" as *;
 
+.extension-actions {
+    display: flex;
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color);
+
+    button {
+        flex: 1;
+        padding: 6px 8px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: var(--text-secondary);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    button:hover {
+        color: var(--text-color);
+        background: var(--card-background);
+    }
+
+    button[aria-pressed="true"] {
+        color: var(--text-color);
+        border-bottom-color: var(--accent-color);
+    }
+
+    button:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: -2px;
+    }
+}
+
+.extensions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.extension-results {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.extension-message {
+    margin: 0;
+    padding: 16px 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.extension-issue {
+    padding: 8px 10px;
+    text-align: left;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+}
+
+.extension-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-color);
+    background: var(--card-background);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+
+    strong {
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    span {
+        color: var(--text-secondary);
+        line-height: 1.4;
+    }
+}
+
+.extension-card:hover {
+    background: rgba(0, 120, 212, 0.06);
+    border-color: rgba(0, 120, 212, 0.4);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+}
+
+.extension-card:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+.extension-details-page {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    color: var(--text-color);
+
+    .tool-detail-tab-name,
+    .tool-detail-tab-description,
+    .tool-detail-tab-meta-list {
+        overflow-wrap: anywhere;
+    }
+}
+
+.extension-details-icon {
+    width: 42px;
+    height: 42px;
+    background: var(--accent-color);
+    mask: url("./icons/dark/extensions.svg") center / contain no-repeat;
+}
+
+.extension-details-body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px 28px 28px;
+    max-width: 900px;
+    box-sizing: border-box;
+}
+
+.extension-details-notice {
+    margin: 0;
+    padding: 12px 16px;
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-color);
+    border-radius: 6px;
+    background: var(--card-background);
+    color: var(--text-color);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.extension-details-error {
+    border-left-color: #d13438;
+}
+
+.extension-details-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.extension-details-section-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-color);
+}
+
+.extension-provider-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--card-background);
+}
+
+.extension-provider-info {
+    flex: 1;
+    min-width: 0;
+
+    h3 {
+        margin: 0 0 6px;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+    }
+
+    .extension-details-notice {
+        margin-top: 10px;
+    }
+}
+
+.extension-details-muted {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.extension-provider-status {
+    text-transform: capitalize;
+}
+
+.extension-provider-status-ready {
+    color: #107c10;
+}
+
+body.dark-theme .extension-provider-status-ready {
+    color: #6ccb5f;
+}
+
+.extension-provider-status-error {
+    color: #c4314b;
+}
+
+body.dark-theme .extension-provider-status-error {
+    color: #f1707b;
+}
+
 .ideas-board {
     height: 100%;
     overflow-y: auto;
@@ -1324,6 +1541,10 @@ body.dark-theme .settings-section-card {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+}
+
+.provider-debug-actions {
+    flex-wrap: wrap;
 }
 
 .debug-section-description {

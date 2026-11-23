@@ -33,6 +33,7 @@ import { initializeDataverseHeaderConsentModal } from "./consent/dataverseHeader
 import { initializeNativeWorkerConsentModal } from "./consent/nativeWorkerConsentModal";
 import { openSentryConsentModal } from "./consent/sentryConsentModal";
 import { initializeGlobalSearch } from "./globalSearchManagement";
+import { initializeExtensions, loadExtensions } from "./extensionsManagement";
 import { updateMcpActivityStatus } from "./mcpServerStatus";
 import { loadHomepageData, setupHomepageActions } from "./homepageManagement";
 import { clearMarketplaceDropdownFilters, handleProtocolInstallToolRequest, loadMarketplace, loadToolsLibrary } from "./marketplaceManagement";
@@ -120,6 +121,7 @@ export async function initializeApplication(): Promise<void> {
 
         // Set up Activity Bar navigation
         setupActivityBar();
+        initializeExtensions();
 
         // Set up toolbar buttons
         setupToolbarButtons();
@@ -821,6 +823,7 @@ function setupToolboxEventListeners(): void {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     window.toolboxAPI.events.on((event: any, payload: any) => {
         logInfo("ToolBox Event:", { payload });
+        if (payload.event === ToolBoxEvent.CONNECTION_UPDATED && payload.data?.providerId) void loadExtensions();
 
         if (payload.event === "menu:launch-tool") {
             const toolId = typeof payload.data?.toolId === "string" ? payload.data.toolId : null;

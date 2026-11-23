@@ -1,13 +1,13 @@
 # Connection Providers
 
-Extensions can contribute **connection providers** as well as tools. A connection provider is a class that:
+Connection provider extensions are separate from tools. A connection provider is a class that:
 
 - lists Dataverse connections, which the app shows after the user's own connections in the Connections sidebar, the connection pickers and MCP
 - returns an access token when one of those connections is opened or its token needs refreshing
 
 This makes the connection list and the authentication flow extensible. For example, an organisation can expose a central list of customer environments, with access controlled and audited by its own service, without copying credentials into each user's ToolBox.
 
-Connection providers are expected to be internal to a company and so should be hosted via a private npm feed, rather than being published to the public PPTB marketplace.
+Only install connection providers you trust: their code runs with Node.js privileges.
 
 ## Declaring a provider
 
@@ -18,6 +18,7 @@ Add a `pptbConnectionProviders` array to the extension's `package.json`:
     "name": "contoso-connections",
     "displayName": "Contoso Connections",
     "version": "1.0.0",
+    "pptbExtensionKind": "connection-provider",
     "pptbConnectionProviders": [{ "id": "contoso", "displayName": "Contoso", "main": "dist/provider.js" }]
 }
 ```
@@ -28,7 +29,47 @@ Add a `pptbConnectionProviders` array to the extension's `package.json`:
 | `displayName` | Shown as the auth badge and default category of the provider's connections.                |
 | `main`        | CommonJS module, relative to the extension root. Must resolve inside the extension folder. |
 
-An extension can declare several providers. It is still loaded like a tool, so it needs a `dist/index.html`, which can be a simple information page. Providers from installed tools are started when the app starts. Providers from local tools ("Load local tool") are started when the tool is loaded, and are reloaded whenever the tool is reloaded.
+An extension can declare several providers. A connection provider package is not a tool, and does not need `dist/index.html`. Tool packages must not declare connection providers.
+
+Run `pptb-validate` from the package root to check the extension manifest and declared module files. The validator uses the extension contract instead of tool marketplace requirements; the exported `validateConnectionProviderPackageJson` function checks manifest fields without accessing the filesystem.
+
+To load a local development package, enable **Show Debug Menu** in Settings, open **Debug**, and use **Browse** under **Extension Local Development** to select the package root. Choose **Load Extension** and confirm that you trust the package. Providers start when the package is loaded and are started again when the app restarts. In **Extensions → Installed**, select the extension to refresh connections, reload its processes after a rebuild, or unload it without deleting its source files.
+
+### Public marketplace
+
+**Extensions → Browse** lists the selected releases from the Supabase public extension catalog when the built-in marketplace source is enabled and Supabase is configured. Archived listings and revoked releases are excluded by the catalog; deprecated listings are marked. Releases requiring a newer desktop app remain visible but cannot be installed. Catalog errors are shown without hiding available private sources.
+
+Public installation downloads the exact selected npm tarball, verifies its recorded SHA-512 integrity, and extracts it into app-managed storage. No npm or pnpm installation, dependency resolution, or install scripts are needed. The published tarball must be self-contained: bundle all runtime dependencies into the provider code or include them as regular files in the package. Ordinary npm packages that omit runtime dependencies will not work. The archive must contain `package.json` at its root or under `package/`, and cannot contain links or special files. Package name, version and kind must match the catalog. The provider itself runs with Node.js privileges after installation. Updates use the catalog's currently selected release, which can be older than the installed version, and ask for confirmation. Uninstalling removes app-managed files.
+
+### Private catalogs and npm development packages
+
+The **Extensions → Browse** view reads enabled private marketplace sources configured under **Settings → Marketplace**. Add an `extensions` array to the existing registry JSON; `tools` remains independent and is not changed by this feature:
+
+```json
+{
+    "tools": [],
+    "extensions": [
+        {
+            "id": "contoso-connections",
+            "kind": "connection-provider",
+            "name": "Contoso Connections",
+            "packageName": "@contoso/connections",
+            "version": "1.0.0",
+            "description": "Connections managed by Contoso",
+            "author": "Contoso",
+            "downloadUrl": "https://example.com/contoso-connections-1.0.0.tar.gz",
+            "checksum": "<optional 64-character SHA-256 hex digest>",
+            "readmeUrl": "https://example.com/connections-docs"
+        }
+    ]
+}
+```
+
+The catalog and archive URLs must use HTTPS. The `checksum` field should be omitted if no digest is available. The archive must contain `package.json` at its root or under `package/`, and include the provider modules and their runtime dependencies. Links and special files are not allowed in archives. Package name, version and kind must match the catalog. A catalog source and its package downloads must both be accessible to the app; the app's current private-marketplace authentication limitations still apply.
+
+Select an entry to review its publisher, source and trust warning, then install it. In **Installed**, select the provider to refresh, reload, update or uninstall it. When an update fails to start, the app restores the previous installation. Uninstalling removes supplied connections and clears them from open tools.
+
+For development, enable **Show Debug Menu** in Settings and use **Debug → Extension Registry Install** to install an npm package name or an exact version/tag. This uses the locally installed `pnpm` and its configured registry, with install scripts disabled. The provider itself runs when loaded, so only use trusted packages. Uninstalling an npm or private-catalog package removes its app-managed files; unloading a local provider does not delete the source directory.
 
 ## Writing a provider
 
@@ -63,7 +104,7 @@ class ContosoProvider {
 module.exports = ContosoProvider;
 ```
 
-The TypeScript definitions are in `@pptb/types` (`connectionProvider.d.ts`).
+The TypeScript definitions are in `@pptb/types`. Shared extension manifest types are also available from `@pptb/types/extension`, and provider-specific contracts remain available from `@pptb/types/connectionProvider`.
 
 ### Connection fields
 
@@ -82,12 +123,12 @@ Invalid and duplicate entries are skipped, and a warning is logged. A provider c
 
 ### Host services
 
-| Member                        | Description                                                                                                                                                                                                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host.providerId`             | Fully qualified provider key.                                                                                                                                                                                                                                 |
+| Member                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host.providerId`             | Fully qualified provider key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `host.acquireEntraToken(req)` | Gets a Microsoft Entra ID token using MSAL (public client, loopback redirect): silent first, then interactive in the system browser. `req = { clientId, tenantId?, scopes, loginHint?, forceInteractive? }`. Returns `{ accessToken, expiresOn, username? }`. The MSAL token cache (including the refresh token) is persisted to disk, encrypted with the same OS-level mechanism used for stored connection secrets, so a signed-in account survives app restarts and silent acquisition can usually avoid a repeat interactive login. |
-| `host.prompt(req)`            | Shows a small modal form owned by the app, built from the field schema described below. Resolves to an object keyed by each field's `id`, or `null` if cancelled. Prompts are queued one at a time.                                                           |
-| `host.log.info/warn/error`    | Writes to the app log, tagged with the provider key.                                                                                                                                                                                                          |
+| `host.prompt(req)`            | Shows a small modal form owned by the app, built from the field schema described below. Resolves to an object keyed by each field's `id`, or `null` if cancelled. Prompts are queued one at a time.                                                                                                                                                                                                                                                                                                                                     |
+| `host.log.info/warn/error`    | Writes to the app log, tagged with the provider key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Throw an `Error` from `getConnections` or `authenticate` to fail with a message the user can see.
 

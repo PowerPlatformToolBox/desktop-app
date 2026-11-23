@@ -117,6 +117,17 @@ export class ConnectionsManager {
         this.externalSource = source;
     }
 
+    removeExternalConnectionOverlays(ids: ReadonlySet<string>): void {
+        for (const id of ids) this.externalOverlays.delete(id);
+    }
+
+    removeExtensionConnectionOverlays(extensionId: string): void {
+        const prefix = `ext:${extensionId}/`;
+        for (const id of this.externalOverlays.keys()) {
+            if (id.startsWith(prefix)) this.externalOverlays.delete(id);
+        }
+    }
+
     /**
      * Attach a resolver that identifies the tool currently using a connection, so it can be included
      * in the context passed to a provider's authenticate call.

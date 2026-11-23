@@ -507,7 +507,7 @@ Run `pptb-validate` to validate both `package.json` and `pptb.config.json` at on
 
 ## Connection Providers
 
-Extensions can also contribute connection providers: classes that list Dataverse connections and supply access tokens for them. Declare them in `package.json` under `pptbConnectionProviders`, and use the types in `connectionProvider.d.ts` (`ConnectionProvider`, `ConnectionProviderHost`, and related types). For the full contract, see [docs/CONNECTION_PROVIDERS.md](https://github.com/PowerPlatformToolBox/desktop-app/blob/main/docs/CONNECTION_PROVIDERS.md).
+Connection provider extensions are separate from tools. Declare `"pptbExtensionKind": "connection-provider"` and a non-empty `pptbConnectionProviders` array in `package.json`; tools cannot declare either field. Use `ExtensionKind` and `ExtensionPackageManifest` for supported extensions, and `ConnectionProviderPackageManifest`, `ConnectionProvider`, `ConnectionProviderHost`, and related types for provider-specific contracts. These types are exported from `@pptb/types`; extension and provider types can also be imported from `@pptb/types/extension` and `@pptb/types/connectionProvider`, respectively. Connection providers are currently the only supported extension kind. Run `pptb-validate` from the package root to validate the manifest and provider module files. Public marketplace packages must bundle their runtime dependencies. For the full contract, see [docs/CONNECTION_PROVIDERS.md](https://github.com/PowerPlatformToolBox/desktop-app/blob/main/docs/CONNECTION_PROVIDERS.md).
 
 ## Dataverse API Examples
 

@@ -1,13 +1,14 @@
 /**
  * Power Platform ToolBox - Connection Provider Type Definitions
  *
- * Extensions can contribute connection providers in addition to tools. A provider lists Dataverse
+ * Connection provider extensions are separate from tools. A provider lists Dataverse
  * connections and acquires access tokens for them. Its connections are shown alongside the user's
  * own connections, and the provider is asked for a token whenever one of them is opened.
  *
  * Declare providers in the extension's package.json:
  *
  * ```json
+ * "pptbExtensionKind": "connection-provider",
  * "pptbConnectionProviders": [
  *     { "id": "contoso", "displayName": "Contoso", "main": "dist/provider.js" }
  * ]
@@ -28,6 +29,8 @@
  * ```
  */
 
+import type { ExtensionPackageManifestBase } from "./extension";
+
 /** Entry in the `pptbConnectionProviders` array of an extension's package.json */
 export interface ConnectionProviderDeclaration {
     /** Identifier unique to the extension. Letters, digits, '.', '_' and '-' only (max 64 characters). */
@@ -36,6 +39,12 @@ export interface ConnectionProviderDeclaration {
     displayName?: string;
     /** Path of the CommonJS provider module, relative to the extension root. Must stay inside the extension folder. */
     main: string;
+}
+
+/** Provider extension package.json fields. Tool packages cannot declare these fields. */
+export interface ConnectionProviderPackageManifest extends ExtensionPackageManifestBase {
+    pptbExtensionKind: "connection-provider";
+    pptbConnectionProviders: [ConnectionProviderDeclaration, ...ConnectionProviderDeclaration[]];
 }
 
 /** A connection returned by {@link ConnectionProvider.getConnections} */
