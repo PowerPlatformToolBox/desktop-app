@@ -1198,7 +1198,7 @@ class ToolBoxApp {
                 this.connectionsManager.removeExtensionConnectionOverlays(id);
                 await this.toolWindowManager?.removeExtensionConnections(id);
                 this.settingsManager.removeExtensionConnectionSlots(id);
-                this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { connectionsRefreshed: true });
+                this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { providerId: id, connectionsRefreshed: true });
             });
         });
         ipcMain.handle(EXTENSION_CHANNELS.REFRESH_PROVIDER, async (event, id: string) => {
