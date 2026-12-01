@@ -1,6 +1,12 @@
 /** Exact connection count or permitted connection-count range in a tool package.json. */
 export type ToolConnectionRequirement = number | ToolConnectionRange;
 
+/** Discriminating package.json fields for a tool, which cannot also be an extension. */
+export interface ToolPackageKind {
+    pptbExtensionKind?: never;
+    pptbConnectionProviders?: never;
+}
+
 export interface ToolConnectionRange {
     /** Minimum number of connections required; defaults to 1. */
     min?: number;

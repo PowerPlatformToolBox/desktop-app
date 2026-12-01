@@ -8,6 +8,8 @@ import { FileDialogFilter, ModalWindowMessagePayload, ModalWindowOptions, Native
 import { CommunityLinksCollection } from "./communityLinks";
 import { DataverseBatchRequest, DataverseBatchResult, DataverseExecuteRequest, DataverseHeaderConsentDecision, DataverseHeaderConsentRequest, DataverseUser, DataverseUserPage } from "./dataverse";
 import { Connection } from "./connection";
+import { ConnectionProviderInfo } from "./connectionProvider";
+import { ExtensionCatalog, InstalledExtension } from "./extension";
 import { CspConsentRecord, DataverseHeaderConsentRecord, LastUsedToolEntry, LastUsedToolUpdate, MarketplaceSourceIssue, ProxySettings, UserSettings } from "./settings";
 import { Terminal, TerminalOptions } from "./terminal";
 import { CapabilityTagEntry, MyToolRating, Tool, ToolContext, ToolManifest, ToolRatingAggregate, ToolReviewContext, ToolRegistryEntry, ToolSettings } from "./tool";
@@ -29,6 +31,10 @@ export interface ConnectionsAPI {
     authenticate: (connectionId: string) => Promise<void>;
     exportConnections: (ids?: string[]) => Promise<{ version: 1; exportedAt: string; connections: Partial<Connection>[] }>;
     importConnections: (data: unknown) => Promise<{ imported: number; skipped: number; warnings: string[] }>;
+    /** Connection providers contributed by extensions */
+    getProviders: () => Promise<ConnectionProviderInfo[]>;
+    /** Reload connections from all extension connection providers */
+    refreshProviders: () => Promise<ConnectionProviderInfo[]>;
     /** ConnectionId-based system-users lookup for the connection-selection modals (used before a tool instance exists). */
     getSystemUsersForConnection: (connectionId: string) => Promise<DataverseUser[]>;
     searchSystemUsersForConnection: (connectionId: string, search?: string, nextLink?: string) => Promise<DataverseUserPage>;
@@ -261,6 +267,17 @@ export interface SplitLayoutAPI {
  * Main ToolboxAPI interface
  */
 export interface ToolboxAPI {
+    extensions: {
+        list: () => Promise<InstalledExtension[]>;
+        loadLocal: (rootPath: string) => Promise<InstalledExtension>;
+        reload: (id: string) => Promise<void>;
+        unload: (id: string) => Promise<void>;
+        refreshProvider: (id: string) => Promise<void>;
+        catalog: () => Promise<ExtensionCatalog>;
+        install: (sourceId: string, id: string, version: string) => Promise<InstalledExtension>;
+        installNpm: (packageName: string) => Promise<InstalledExtension>;
+        update: (id: string) => Promise<InstalledExtension>;
+    };
     getUserSettings: () => Promise<UserSettings>;
     updateUserSettings: (settings: Partial<UserSettings>) => Promise<void>;
     getSetting: (key: string) => Promise<unknown>;

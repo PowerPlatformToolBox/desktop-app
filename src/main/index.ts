@@ -14,6 +14,7 @@ import {
     DATAVERSE_CHANNELS,
     DATAVERSE_HEADER_CONSENT_CHANNELS,
     EVENT_CHANNELS,
+    EXTENSION_CHANNELS,
     FILESYSTEM_CHANNELS,
     MCP_SERVER_CHANNELS,
     MODAL_WINDOW_CHANNELS,
@@ -36,6 +37,7 @@ import {
     AttributeMetadataType,
     DataverseBatchRequest,
     EntityRelatedMetadataPath,
+    isExternalConnectionId,
     LastUsedToolEntry,
     LastUsedToolUpdate,
     MetadataOperationOptions,
@@ -56,6 +58,11 @@ import { AutoUpdateManager } from "./managers/autoUpdateManager";
 import { BrowserManager } from "./managers/browserManager";
 import { BrowserviewProtocolManager } from "./managers/browserviewProtocolManager";
 import { ConnectionsManager } from "./managers/connectionsManager";
+import { ConnectionProviderManager } from "./managers/connectionProviderManager";
+import { createUtilityProcessProviderFactory } from "./managers/connectionProviderProcess";
+import { ConnectionProviderPromptManager } from "./managers/connectionProviderPromptManager";
+import { ExtensionManager } from "./managers/extensionManager";
+import { ExtensionCatalogManager } from "./managers/extensionCatalog";
 import { DataverseHeaderConsentManager } from "./managers/dataverseHeaderConsentManager";
 import { DataverseManager } from "./managers/dataverseManager";
 import { DotNetDiscoveryManager } from "./managers/dotnetDiscoveryManager";
@@ -120,6 +127,9 @@ class ToolBoxApp {
     private proxyManager: ProxyManager;
     private installIdManager: InstallIdManager;
     private connectionsManager: ConnectionsManager;
+    private connectionProviderManager: ConnectionProviderManager;
+    private extensionManager: ExtensionManager;
+    private connectionProviderPromptManager: ConnectionProviderPromptManager;
     private toolManager: ToolManager;
     private browserviewProtocolManager: BrowserviewProtocolManager;
     private protocolHandlerManager: ProtocolHandlerManager;
@@ -255,6 +265,27 @@ class ToolBoxApp {
             this.autoUpdateManager = new AutoUpdateManager();
             this.browserManager = new BrowserManager();
             this.authManager = new AuthManager(this.browserManager, this.proxyManager);
+            this.connectionProviderPromptManager = new ConnectionProviderPromptManager(() => this.modalWindowManager?.getVisibleModalWindow() ?? this.mainWindow, this.settingsManager);
+            this.connectionProviderManager = new ConnectionProviderManager({
+                processFactory: createUtilityProcessProviderFactory(),
+                acquireEntraToken: async (providerId, request) => {
+                    const result = await this.authManager.acquireEntraTokenForProvider(providerId, request);
+                    return { accessToken: result.accessToken, expiresOn: result.expiresOn.toISOString(), username: result.username };
+                },
+                prompt: (providerName, request) => this.connectionProviderPromptManager.prompt(providerName, request),
+            });
+            this.extensionManager = new ExtensionManager(
+                path.join(app.getPath("userData"), "extensions"),
+                this.connectionProviderManager,
+                new ExtensionCatalogManager(() => this.settingsManager.getMarketplaceSources(), this.proxyManager.createProxyAwareFetch(), {
+                    url: process.env.SUPABASE_URL || "",
+                    key: process.env.SUPABASE_ANON_KEY || "",
+                    appVersion: app.getVersion(),
+                }),
+                () => this.proxyManager.getProxyEnvironmentVariables(),
+            );
+            this.connectionsManager.setExternalConnectionSource(this.connectionProviderManager);
+            this.connectionsManager.setToolContextResolver((connectionId) => this.toolWindowManager?.getProviderToolContextByConnectionId(connectionId) ?? null);
             this.terminalManager = new TerminalManager();
             this.dataverseManager = new DataverseManager(this.connectionsManager, this.authManager, this.proxyManager);
             this.dataverseHeaderConsentManager = new DataverseHeaderConsentManager(
@@ -365,6 +396,11 @@ class ToolBoxApp {
         // Listen to tool manager events
         this.toolManager.on("tool:loaded", (tool) => {
             this.api.emitEvent(ToolBoxEvent.TOOL_LOADED, tool);
+        });
+
+        this.connectionProviderManager.on("connections-changed", (providerId: string, removedIds: string[] = []) => {
+            this.connectionsManager.removeExternalConnectionOverlays(new Set(removedIds));
+            this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { providerId, connectionsRefreshed: true });
         });
 
         this.toolManager.on("tool:unloaded", (tool) => {
@@ -501,6 +537,8 @@ class ToolBoxApp {
         ipcMain.removeHandler(CONNECTION_CHANNELS.CONFIGURE_APP_REGISTRATION);
         ipcMain.removeHandler(CONNECTION_CHANNELS.EXPORT_CONNECTIONS);
         ipcMain.removeHandler(CONNECTION_CHANNELS.IMPORT_CONNECTIONS);
+        ipcMain.removeHandler(CONNECTION_CHANNELS.GET_CONNECTION_PROVIDERS);
+        ipcMain.removeHandler(CONNECTION_CHANNELS.REFRESH_CONNECTION_PROVIDERS);
 
         // Tool handlers
         ipcMain.removeHandler(TOOL_CHANNELS.GET_ALL_TOOLS);
@@ -520,6 +558,7 @@ class ToolBoxApp {
         ipcMain.removeHandler(TOOL_CHANNELS.INSTALL_TOOL);
         ipcMain.removeHandler(TOOL_CHANNELS.UNINSTALL_TOOL);
         ipcMain.removeHandler(TOOL_CHANNELS.LOAD_LOCAL_TOOL);
+        for (const channel of Object.values(EXTENSION_CHANNELS)) ipcMain.removeHandler(channel);
         ipcMain.removeHandler(TOOL_CHANNELS.GET_LOCAL_TOOL_WEBVIEW_HTML);
         ipcMain.removeHandler(TOOL_CHANNELS.OPEN_DIRECTORY_PICKER);
         ipcMain.removeHandler(TOOL_CHANNELS.GET_TOOL_WEBVIEW_HTML);
@@ -937,6 +976,7 @@ class ToolBoxApp {
         });
 
         ipcMain.handle(CONNECTION_CHANNELS.DELETE_CONNECTION, (_, id) => {
+            if (isExternalConnectionId(id)) throw new Error("Connections provided by extensions cannot be deleted.");
             const deletionBlocker = this.toolWindowManager?.getConnectionDeletionBlocker(id) ?? null;
             if (deletionBlocker) throw new Error(deletionBlocker);
             this.connectionsManager.deleteConnection(id);
@@ -953,7 +993,7 @@ class ToolBoxApp {
         });
 
         ipcMain.handle(CONNECTION_CHANNELS.GET_CATEGORIES, () => {
-            const connections = this.connectionsManager.getConnections();
+            const connections = this.connectionsManager.getLocalConnections();
             const categoryMap = new Map<string, string | undefined>();
             for (const conn of connections) {
                 if (conn.category && !categoryMap.has(conn.category)) {
@@ -966,9 +1006,22 @@ class ToolBoxApp {
         });
 
         ipcMain.handle(CONNECTION_CHANNELS.SET_ACTIVE_CONNECTION, async (_, id) => {
-            const connection = this.connectionsManager.getConnections().find((c) => c.id === id);
+            const connection = this.connectionsManager.getConnectionById(id);
             if (!connection) {
                 throw new Error("Connection not found");
+            }
+
+            // Extension-provided connections always go through the provider's authentication flow when opened
+            if (connection.authenticationType === "external") {
+                logInfo(`[ConnectionAuth] Authenticating extension-provided connection: ${connection.name} (${id})`);
+                try {
+                    await this.connectionsManager.authenticateExternalConnection(id, "connect");
+                } catch (error) {
+                    throw new Error(`Authentication failed: ${(error as Error).message}`);
+                }
+                this.notifiedExpiredTokens.clear();
+                this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { id, isActive: true });
+                return;
             }
 
             // Determine authentication strategy based on token state
@@ -1112,6 +1165,67 @@ class ToolBoxApp {
             return this.connectionsManager.isConnectionTokenExpired(connectionId);
         });
 
+        ipcMain.handle(CONNECTION_CHANNELS.GET_CONNECTION_PROVIDERS, () => {
+            return this.connectionProviderManager.getProviders();
+        });
+
+        ipcMain.handle(CONNECTION_CHANNELS.REFRESH_CONNECTION_PROVIDERS, async () => {
+            await this.connectionProviderManager.refreshConnections();
+            return this.connectionProviderManager.getProviders();
+        });
+
+        const requireMainWindow = (event: IpcMainInvokeEvent): void => {
+            if (event.sender !== this.mainWindow?.webContents || event.sender.isDestroyed()) throw new Error("Extension management requires the trusted main window");
+        };
+        ipcMain.handle(EXTENSION_CHANNELS.LIST, (event) => {
+            requireMainWindow(event);
+            return this.extensionManager.list();
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.LOAD_LOCAL, async (event, rootPath: string) => {
+            requireMainWindow(event);
+            if (typeof rootPath !== "string") throw new Error("Invalid extension path");
+            return this.extensionManager.loadLocal(rootPath);
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.RELOAD, async (event, id: string) => {
+            requireMainWindow(event);
+            if (typeof id !== "string") throw new Error("Invalid extension ID");
+            await this.extensionManager.reload(id);
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.UNLOAD, async (event, id: string) => {
+            requireMainWindow(event);
+            if (typeof id !== "string") throw new Error("Invalid extension ID");
+            await this.extensionManager.unload(id, async () => {
+                this.connectionsManager.removeExtensionConnectionOverlays(id);
+                await this.toolWindowManager?.removeExtensionConnections(id);
+                this.settingsManager.removeExtensionConnectionSlots(id);
+                this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { providerId: id, connectionsRefreshed: true });
+            });
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.REFRESH_PROVIDER, async (event, id: string) => {
+            requireMainWindow(event);
+            if (typeof id !== "string" || !this.connectionProviderManager.getProviders().some((provider) => provider.id === id)) throw new Error("Provider not found");
+            await this.connectionProviderManager.refreshConnections(id);
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.CATALOG, async (event) => {
+            requireMainWindow(event);
+            return this.extensionManager.catalogEntries();
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.INSTALL, async (event, sourceId: string, id: string, version: string) => {
+            requireMainWindow(event);
+            if (typeof sourceId !== "string" || typeof id !== "string" || typeof version !== "string" || !version) throw new Error("Invalid extension catalog identity");
+            return this.extensionManager.installFromCatalog(sourceId, id, version);
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.INSTALL_NPM, async (event, spec: string) => {
+            requireMainWindow(event);
+            if (typeof spec !== "string") throw new Error("Invalid npm package name");
+            return this.extensionManager.installNpm(spec);
+        });
+        ipcMain.handle(EXTENSION_CHANNELS.UPDATE, async (event, id: string) => {
+            requireMainWindow(event);
+            if (typeof id !== "string") throw new Error("Invalid extension ID");
+            return this.extensionManager.update(id);
+        });
+
         // Re-authenticate connection (refresh token flow)
         ipcMain.handle(CONNECTION_CHANNELS.REFRESH_TOKEN, async (_, connectionId) => {
             const connection = this.connectionsManager.getConnectionById(connectionId);
@@ -1120,6 +1234,14 @@ class ToolBoxApp {
             }
 
             try {
+                // Extension-provided connections are refreshed by their provider
+                if (connection.authenticationType === "external") {
+                    await this.connectionsManager.authenticateExternalConnection(connectionId, "refresh");
+                    this.notifiedExpiredTokens.clear();
+                    this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { id: connectionId, tokenRefreshed: true });
+                    return { success: true };
+                }
+
                 // Use MSAL silent acquisition for interactive auth with MSAL account
                 if (connection.authenticationType === "interactive" && connection.msalAccountId) {
                     const tokenResult = await this.authManager.acquireTokenSilently(connection);
@@ -1408,7 +1530,14 @@ class ToolBoxApp {
         // Update a tool to the latest version
         ipcMain.handle(TOOL_CHANNELS.UPDATE_TOOL, async (event, toolId) => {
             if (event.sender !== this.mainWindow?.webContents || event.sender.isDestroyed()) throw new Error("Tool mutation requires the trusted main window");
-            const manifest = await this.workerBrokerManager.withToolMutation(toolId, () => this.toolManager.updateTool(toolId));
+            const manifest = await this.workerBrokerManager.withToolMutation(toolId, async () => {
+                // Stop any connection provider processes this tool contributed before its directory gets
+                // replaced; otherwise a still-running provider process (cwd locked to the old directory on
+                // Windows) can make the rename/overwrite fail with EBUSY/EPERM. `tool:loaded` re-registers
+                // providers from the new directory once the update finishes loading the tool.
+                await this.connectionProviderManager.unregisterExtension(toolId);
+                return this.toolManager.updateTool(toolId);
+            });
             const maxConnections = resolveConnectionSlots(manifest.features).max;
             if (this.settingsManager.limitToolConnectionSlots(toolId, maxConnections)) {
                 this.api.showNotification({
@@ -1509,6 +1638,10 @@ class ToolBoxApp {
             if (!tool) throw new Error("Tool uninstall target was not found");
             const targetId = tool.id;
             await this.workerBrokerManager.withToolMutation(targetId, async () => {
+                // Stop any connection provider processes this tool contributed, and wait for them to actually
+                // exit, before deleting its directory. Otherwise, on Windows, the provider process's cwd keeps
+                // the directory locked and removal fails with EBUSY/EPERM.
+                await this.connectionProviderManager.unregisterExtension(targetId);
                 await this.toolManager.uninstallTool(targetId);
                 this.settingsManager.removeInstalledTool(packageName);
                 if (targetId !== packageName) this.settingsManager.removeInstalledTool(targetId);
@@ -4410,6 +4543,9 @@ class ToolBoxApp {
             await this.authManager.cleanup();
             this.connectionsManager.clearAllConnectionTokens();
 
+            // Providers may prompt for sign-in and must not block application startup.
+            void this.extensionManager.start().catch((error) => logError("[Extensions] Startup failed", error));
+
             app.on("activate", () => {
                 // On macOS the app stays alive after the window is closed.
                 // When the user clicks the Dock icon (or the tray "Open" item),
@@ -4441,6 +4577,8 @@ class ToolBoxApp {
                     await this.mcpServerManager.stop();
                     this.autoUpdateManager.disableAutoUpdateChecks();
                     this.stopTokenExpiryChecks();
+                    this.connectionProviderManager.dispose();
+                    this.connectionProviderPromptManager.dispose();
                     await this.authManager.cleanup();
                     this.connectionsManager.clearAllConnectionTokens();
                     this.trayManager?.destroy();

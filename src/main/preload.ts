@@ -6,6 +6,7 @@ import {
     DATAVERSE_CHANNELS,
     DATAVERSE_HEADER_CONSENT_CHANNELS,
     EVENT_CHANNELS,
+    EXTENSION_CHANNELS,
     FILESYSTEM_CHANNELS,
     MCP_SERVER_CHANNELS,
     NATIVE_WORKER_CONSENT_CHANNELS,
@@ -34,6 +35,17 @@ import type {
  * This is for the main PPTB UI, not for tools
  */
 contextBridge.exposeInMainWorld("toolboxAPI", {
+    extensions: {
+        list: () => ipcRenderer.invoke(EXTENSION_CHANNELS.LIST),
+        loadLocal: (rootPath: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.LOAD_LOCAL, rootPath),
+        reload: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.RELOAD, id),
+        unload: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.UNLOAD, id),
+        refreshProvider: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.REFRESH_PROVIDER, id),
+        catalog: () => ipcRenderer.invoke(EXTENSION_CHANNELS.CATALOG),
+        install: (sourceId: string, id: string, version: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.INSTALL, sourceId, id, version),
+        installNpm: (packageName: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.INSTALL_NPM, packageName),
+        update: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.UPDATE, id),
+    },
     // Settings - Only for PPTB UI
     getUserSettings: () => ipcRenderer.invoke(SETTINGS_CHANNELS.GET_USER_SETTINGS),
     updateUserSettings: (settings: unknown) => ipcRenderer.invoke(SETTINGS_CHANNELS.UPDATE_USER_SETTINGS, settings),
@@ -57,6 +69,8 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
         getBrowserProfiles: (browserType: string) => ipcRenderer.invoke(CONNECTION_CHANNELS.GET_BROWSER_PROFILES, browserType),
         exportConnections: (ids?: string[]) => ipcRenderer.invoke(CONNECTION_CHANNELS.EXPORT_CONNECTIONS, ids),
         importConnections: (data: unknown) => ipcRenderer.invoke(CONNECTION_CHANNELS.IMPORT_CONNECTIONS, data),
+        getProviders: () => ipcRenderer.invoke(CONNECTION_CHANNELS.GET_CONNECTION_PROVIDERS),
+        refreshProviders: () => ipcRenderer.invoke(CONNECTION_CHANNELS.REFRESH_CONNECTION_PROVIDERS),
         getSystemUsersForConnection: (connectionId: string) => ipcRenderer.invoke(DATAVERSE_CHANNELS.GET_SYSTEM_USERS_BY_CONNECTION, connectionId),
         searchSystemUsersForConnection: (connectionId: string, search?: string, nextLink?: string) =>
             ipcRenderer.invoke(DATAVERSE_CHANNELS.SEARCH_SYSTEM_USERS_BY_CONNECTION, connectionId, search, nextLink),

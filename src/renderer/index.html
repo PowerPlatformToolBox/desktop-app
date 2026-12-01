@@ -75,6 +75,9 @@
                     <button class="activity-item" data-sidebar="marketplace" title="Tools Marketplace">
                         <img id="marketplace-icon" src="icons/dark/marketplace.svg" alt="Marketplace Icon" class="activity-icon" />
                     </button>
+                    <button class="activity-item" data-sidebar="extensions" title="Extensions" aria-label="Extensions">
+                        <img id="extensions-icon" src="icons/dark/extensions.svg" alt="" class="activity-icon" />
+                    </button>
                     <button class="activity-item" id="global-search-btn" title="Global Search (Ctrl+Shift+P)">
                         <img id="search-icon" src="icons/dark/search.svg" alt="Search Icon" class="activity-icon" />
                     </button>
@@ -211,6 +214,7 @@
                         <h2 class="sidebar-title">CONNECTIONS</h2>
                         <div class="sidebar-header-actions">
                             <button id="sidebar-add-connection-btn" class="fluent-button fluent-button-primary">+ Add</button>
+                            <button id="manage-connection-providers-btn" class="sidebar-icon-btn" title="Manage connection providers" aria-label="Manage connection providers">⚙</button>
                             <button id="sidebar-import-connections-btn" class="sidebar-icon-btn" title="Import connections (PPTB JSON or XrmToolBox XML)" aria-label="Import connections">
                                 <img id="import-icon" width="16" height="16" alt="" aria-hidden="true" />
                             </button>
@@ -269,6 +273,7 @@
                                 <option value="interactive">Microsoft Login</option>
                                 <option value="clientSecret">Client Secret</option>
                                 <option value="usernamePassword">Username/Password</option>
+                                <option value="external">Extension Providers</option>
                             </select>
                         </div>
                         <div class="filter-divider"></div>
@@ -283,6 +288,26 @@
                         <div class="connections-list-sidebar" id="sidebar-connections-list">
                             <!-- Connections will be populated here -->
                         </div>
+                    </div>
+                </div>
+
+                <!-- Extensions Sidebar -->
+                <div class="sidebar-content" id="sidebar-extensions">
+                    <div class="sidebar-header">
+                        <h2 class="sidebar-title">EXTENSIONS</h2>
+                    </div>
+                    <div class="sidebar-search-bar">
+                        <div class="sidebar-search-input-wrapper">
+                            <input type="text" id="extensions-search" class="search-input" placeholder="Search extensions..." aria-label="Search extensions" />
+                            <button type="button" class="search-clear-btn" data-clear-target="extensions-search" aria-label="Clear extensions search" title="Clear search">&times;</button>
+                        </div>
+                    </div>
+                    <div class="extension-actions" role="group" aria-label="Extension views">
+                        <button type="button" id="extensions-installed" aria-pressed="true">Installed</button>
+                        <button type="button" id="extensions-browse" aria-pressed="false">Browse</button>
+                    </div>
+                    <div class="sidebar-body">
+                        <div id="extensions-list" class="extensions-list" aria-live="polite"></div>
                     </div>
                 </div>
 
@@ -415,6 +440,44 @@
                                     </div>
                                     <div class="debug-card-actions">
                                         <button id="sidebar-install-package-btn" class="fluent-button fluent-button-primary">Install Package</button>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="settings-section-card debug-section-card">
+                                <div class="settings-section-header">
+                                    <p class="settings-section-eyebrow">Extension Local Development</p>
+                                    <p class="settings-section-description">Load an extension directly from your local file system for rapid iteration.</p>
+                                </div>
+                                <div class="settings-section-body">
+                                    <div class="settings-field">
+                                        <label class="debug-label" for="extensions-local-path">Extension Directory Path</label>
+                                        <div class="debug-path-input-group">
+                                            <input type="text" id="extensions-local-path" class="fluent-input" placeholder="Select extension directory..." readonly />
+                                            <button type="button" id="extensions-browse-local" class="fluent-button fluent-button-secondary">Browse</button>
+                                        </div>
+                                        <span class="debug-hint">Select the root directory containing your extension's package.json.</span>
+                                    </div>
+                                    <div class="debug-card-actions">
+                                        <button type="button" class="fluent-button fluent-button-primary" id="extensions-load-local">Load Extension</button>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="settings-section-card debug-section-card">
+                                <div class="settings-section-header">
+                                    <p class="settings-section-eyebrow">Extension Registry Install</p>
+                                    <p class="settings-section-description">Install a custom extension from npm for staging or private builds.</p>
+                                </div>
+                                <div class="settings-section-body">
+                                    <div class="settings-field">
+                                        <label class="debug-label" for="extensions-npm-input">Package Name</label>
+                                        <input type="text" id="extensions-npm-input" class="fluent-input" placeholder="e.g., @scope/extension" />
+                                        <span class="debug-hint">Requires pnpm. Only install extensions you trust.</span>
+                                    </div>
+                                    <div class="debug-card-actions provider-debug-actions">
+                                        <button type="button" class="fluent-button fluent-button-secondary" id="debug-manage-providers-btn">Open Extensions</button>
+                                        <button type="button" class="fluent-button fluent-button-primary" id="extensions-install-npm">Install Extension</button>
                                     </div>
                                 </div>
                             </section>

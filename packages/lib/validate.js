@@ -23,6 +23,8 @@ const { resolveToolApis } = require("./apiFeatures");
  *   icon?: string;
  *   configurations?: Configurations;
  *   features?: Features;
+ *   pptbExtensionKind?: unknown;
+ *   pptbConnectionProviders?: unknown;
  * }} ToolPackageJson
  */
 /**
@@ -171,6 +173,10 @@ async function validatePackageJson(packageJson, options = {}) {
     const { skipUrlChecks = false } = options;
     const errors = /** @type {string[]} */ ([]);
     const warnings = /** @type {string[]} */ ([]);
+
+    if (packageJson.pptbExtensionKind !== undefined || packageJson.pptbConnectionProviders !== undefined) {
+        errors.push("Tool packages cannot declare an extension kind or connection providers");
+    }
 
     // Required fields
     if (!packageJson.name || typeof packageJson.name !== "string") {

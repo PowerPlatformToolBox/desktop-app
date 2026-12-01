@@ -6,6 +6,7 @@
 import { logError } from "../../common/logger";
 import { loadSidebarCommunityResources } from "./communityResourcesSidebarManagement";
 import { loadSettings } from "./settingsManagement";
+import { loadExtensions } from "./extensionsManagement";
 
 // Track current sidebar
 let currentSidebarId: string | null = "tools";
@@ -64,6 +65,7 @@ export function switchSidebar(sidebarId: string): void {
                     logError(err instanceof Error ? err : new Error(String(err)));
                 });
             }
+            if (sidebarId === "extensions") void loadExtensions();
         }
         window.api?.send("sidebar-layout-changed");
         return;
@@ -104,6 +106,7 @@ export function switchSidebar(sidebarId: string): void {
             logError(err instanceof Error ? err : new Error(String(err)));
         });
     }
+    if (sidebarId === "extensions") void loadExtensions();
 
     window.api?.send("sidebar-layout-changed");
 }

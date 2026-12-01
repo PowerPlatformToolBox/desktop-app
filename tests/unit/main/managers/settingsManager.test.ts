@@ -347,6 +347,21 @@ describe("SettingsManager", () => {
     // Tool connections
     // -----------------------------------------------------------------------
     describe("tool connections", () => {
+        it("removes provider connection assignments without moving other slots", () => {
+            manager.setToolConnectionSlots("tool", ["ext:provider/a:one", "local", "ext:provider/a:two"]);
+            manager.removeConnectionFromToolSlots("ext:provider/a:one");
+            manager.removeConnectionFromToolSlots("ext:provider/a:two");
+            expect(manager.getToolConnectionSlots("tool")).toEqual([null, "local", null]);
+        });
+
+        it("removes every assignment for an unavailable extension, including legacy slots", () => {
+            manager.setToolConnectionSlots("tool", ["ext:provider/a:one", "ext:provider2/a:one", "ext:provider/b:lost"]);
+            manager.setSetting("toolSecondaryConnections", { legacy: "ext:provider/a:gone" });
+            manager.removeExtensionConnectionSlots("provider");
+            expect(manager.getToolConnectionSlots("tool")).toEqual([null, "ext:provider2/a:one", null]);
+            expect(manager.getToolConnectionSlots("legacy")).toEqual([null, null]);
+        });
+
         it("reconciles missing IDs in canonical and legacy storage without moving later slots", () => {
             manager.setToolConnectionSlots("modern", ["first", "missing", "third"]);
             manager.setSetting("toolSecondaryConnections", { legacy: "missing" });

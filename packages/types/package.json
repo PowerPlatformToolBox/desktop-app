@@ -34,6 +34,8 @@
         "azureAPI.d.ts",
         "pptbConfig.d.ts",
         "toolManifest.d.ts",
+        "extension.d.ts",
+        "connectionProvider.d.ts",
         "bin/",
         "README.md"
     ],
