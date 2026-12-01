@@ -82,11 +82,7 @@ export class ExtensionCatalogManager {
             )
                 throw new Error("Invalid public extension tarball URL");
             const currentVersion = this.publicCatalog!.appVersion;
-            const compatibilityError = !valid(currentVersion)
-                ? `Cannot determine compatibility with app version ${currentVersion}`
-                : lt(currentVersion, row.min_app_version)
-                  ? `Requires desktop app ${row.min_app_version} or newer`
-                  : undefined;
+            const compatibilityError = this.getCompatibilityError(row.min_app_version, currentVersion);
             let readmeUrl: string | undefined;
             if (typeof row.readme_url === "string") {
                 const url = new URL(row.readme_url);
@@ -111,6 +107,13 @@ export class ExtensionCatalogManager {
                 compatibilityError,
             };
         });
+    }
+
+    private getCompatibilityError(minAppVersion: string, appVersion: string | undefined): string | undefined {
+        // Without a known app version (e.g. public catalog not configured), compatibility cannot be gated.
+        if (appVersion === undefined) return undefined;
+        if (!valid(appVersion)) return `Cannot determine compatibility with app version ${appVersion}`;
+        return lt(appVersion, minAppVersion) ? `Requires desktop app ${minAppVersion} or newer` : undefined;
     }
 
     async readUrl(url: string, limit: number): Promise<Buffer> {
@@ -188,6 +191,9 @@ export class ExtensionCatalogManager {
                     )
                         throw new Error("Invalid or duplicate extension entry");
                     seen.add(row.id);
+                    // Mirror the tools registry: entries with other lifecycle statuses (e.g. "archived") are not listed.
+                    if (row.status !== undefined && row.status !== "active" && row.status !== "deprecated") continue;
+                    if (row.minAppVersion !== undefined && (typeof row.minAppVersion !== "string" || !valid(row.minAppVersion))) throw new Error("Invalid extension minimum app version");
                     const downloadUrl = new URL(row.downloadUrl, source.url);
                     if (downloadUrl.protocol !== "https:" || downloadUrl.username || downloadUrl.password) throw new Error("Package URL must use HTTPS");
                     if (row.checksum !== undefined && (typeof row.checksum !== "string" || !/^[a-fA-F0-9]{64}$/.test(row.checksum))) throw new Error("Invalid SHA-256 checksum");
@@ -204,6 +210,9 @@ export class ExtensionCatalogManager {
                         downloadUrl: downloadUrl.href,
                         checksum: typeof row.checksum === "string" ? row.checksum : undefined,
                         readmeUrl: typeof row.readmeUrl === "string" && row.readmeUrl.startsWith("https://") ? row.readmeUrl : undefined,
+                        status: row.status === "deprecated" ? "deprecated" : "active",
+                        minAppVersion: typeof row.minAppVersion === "string" ? row.minAppVersion : undefined,
+                        compatibilityError: typeof row.minAppVersion === "string" ? this.getCompatibilityError(row.minAppVersion, this.publicCatalog?.appVersion) : undefined,
                     });
                 }
                 entries.push(...sourceEntries);

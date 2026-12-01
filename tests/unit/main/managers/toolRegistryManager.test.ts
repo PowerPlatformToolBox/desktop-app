@@ -433,6 +433,56 @@ describe("ToolRegistryManager marketplace source failures", () => {
         expect(telemetry).not.toContain("contoso");
     });
 
+    it("maps standard registry.json fields from a private source without analytics fields", async () => {
+        const manager = createManager([privateSource]);
+        jest.spyOn(manager as any, "fetchRegistryJsonText").mockResolvedValue(
+            JSON.stringify({
+                tools: [
+                    {
+                        id: "private-tool",
+                        name: "Private Tool",
+                        description: "A tool from a private marketplace",
+                        authors: ["Contoso Tools Team"],
+                        version: "1.2.0",
+                        downloadUrl: "https://marketplace.contoso.internal/packages/private-tool-1.2.0.tar.gz",
+                        icon: "https://marketplace.contoso.internal/packages/private-tool/icon.svg",
+                        readme: "https://marketplace.contoso.internal/packages/private-tool/README.md",
+                        tags: ["dataverse", "example"],
+                        minAPI: "1.0.12",
+                        repository: "https://github.com/contoso/private-tool",
+                        homepage: "https://contoso.internal/private-tool",
+                        license: "MIT",
+                        maturity: "verified",
+                        status: "active",
+                        downloads: 42,
+                        rating: 4.5,
+                        mau: 10,
+                    },
+                ],
+            }),
+        );
+
+        const [tool] = await manager.fetchRegistry();
+
+        expect(tool).toMatchObject({
+            id: "private-tool",
+            readmeUrl: "https://marketplace.contoso.internal/packages/private-tool/README.md",
+            icon: "https://marketplace.contoso.internal/packages/private-tool/icon.svg",
+            categories: ["dataverse", "example"],
+            minAPI: "1.0.12",
+            repository: "https://github.com/contoso/private-tool",
+            website: "https://contoso.internal/private-tool",
+            license: "MIT",
+            maturity: "verified",
+            marketplaceSourceId: "private-1",
+            marketplaceSourceType: "private",
+        });
+        expect(tool.downloads).toBeUndefined();
+        expect(tool.rating).toBeUndefined();
+        expect(tool.mau).toBeUndefined();
+        expect(tool.npmPackageName).toBeUndefined();
+    });
+
     it("throws when every enabled source fails", async () => {
         const manager = createManager([privateSource]);
         jest.spyOn(manager as any, "fetchRegistryJsonText").mockRejectedValue(new Error("Registry request failed (HTTP 500)"));

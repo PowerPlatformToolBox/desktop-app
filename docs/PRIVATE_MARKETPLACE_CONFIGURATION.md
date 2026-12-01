@@ -37,7 +37,14 @@ The private registry should look like this:
             "authors": ["Contoso Tools Team"],
             "version": "1.0.0",
             "downloadUrl": "https://example.com/packages/my-private-tool.tar.gz",
-            "status": "active"
+            "status": "active",
+            "icon": "https://<storage-account>.blob.core.windows.net/tools/my-private-tool/icon.svg",
+            "readme": "https://<storage-account>.blob.core.windows.net/tools/my-private-tool/README.md",
+            "tags": ["dataverse", "example"],
+            "minAPI": "1.0.12",
+            "repository": "https://github.com/contoso/my-private-tool",
+            "homepage": "https://contoso.example/tools/my-private-tool",
+            "license": "MIT"
         }
     ]
 }
@@ -52,6 +59,16 @@ Each tool entry should include at least:
 - `version`
 - `downloadUrl` (when package download is required)
 - `status` (recommended: `active`)
+
+Optional fields shown in the marketplace:
+
+- `icon` - full HTTPS URL to the tool icon shown in the marketplace list and detail view. Unlike `downloadUrl`, this is not resolved relative to the registry URL. The host must be allowed by the app's Content Security Policy; in practice, host icons on Azure Blob Storage (`https://*.blob.core.windows.net`). SVG is recommended; monochrome SVGs using `currentColor` follow the app theme.
+- `readme` - full HTTPS URL to a Markdown README rendered in the tool detail view. The same Content Security Policy restriction applies; host it on Azure Blob Storage or `raw.githubusercontent.com`.
+- `tags` - array of category strings used for the marketplace category filter and badges.
+- `minAPI` - minimum ToolBox API version required by the tool; used for compatibility checks.
+- `repository`, `homepage`, `license`, `checksum`, `size`, `publishedAt`, `maturity`, `features`, `cspExceptions` - additional metadata shown or used by the app where available.
+
+Analytics and feedback fields (downloads, ratings, MAU) are only available for the built-in marketplace and are not read from private registries.
 
 ## Configuration Steps
 

@@ -59,13 +59,17 @@ The **Extensions → Browse** view reads enabled private marketplace sources con
             "author": "Contoso",
             "downloadUrl": "https://example.com/contoso-connections-1.0.0.tar.gz",
             "checksum": "<optional 64-character SHA-256 hex digest>",
-            "readmeUrl": "https://example.com/connections-docs"
+            "readmeUrl": "https://example.com/connections-docs",
+            "status": "active",
+            "minAppVersion": "1.2.0"
         }
     ]
 }
 ```
 
 The catalog and archive URLs must use HTTPS. The `checksum` field should be omitted if no digest is available. The archive must contain `package.json` at its root or under `package/`, and include the provider modules and their runtime dependencies. Links and special files are not allowed in archives. Package name, version and kind must match the catalog. A catalog source and its package downloads must both be accessible to the app; the app's current private-marketplace authentication limitations still apply.
+
+Optional listing fields behave like the public catalog: `status` may be `active` (default) or `deprecated` (shown with a deprecation notice); entries with any other status (for example `archived`) are not listed. `minAppVersion` declares the minimum desktop app version (semver); incompatible releases remain visible but cannot be installed. `readmeUrl` must be an HTTPS URL and opens in the external browser via the **Documentation** button.
 
 Select an entry to review its publisher, source and trust warning, then install it. In **Installed**, select the provider to refresh, reload, update or uninstall it. When an update fails to start, the app restores the previous installation. Uninstalling removes supplied connections and clears them from open tools.
 

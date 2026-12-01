@@ -88,6 +88,36 @@ describe("ExtensionCatalogManager", () => {
         await expect(manager.find("builtin-pptb", publicEntry.id)).rejects.toThrow("Requires desktop app 1.2.8");
     });
 
+    it("maps status and minimum app version for private entries and gates incompatible installs", async () => {
+        const extensions = [
+            { ...entry, status: "deprecated", minAppVersion: "1.2.0", readmeUrl: "https://example.test/docs" },
+            { ...entry, id: "too-new", packageName: "too-new", minAppVersion: "2.0.0" },
+            { ...entry, id: "archived", packageName: "archived", status: "archived" },
+        ];
+        const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions })));
+        const manager = new ExtensionCatalogManager(() => [source], fetcher, publicConfig);
+        const catalog = await manager.fetch();
+        expect(catalog.issues).toEqual([]);
+        expect(catalog.entries).toEqual([
+            expect.objectContaining({ id: "provider", status: "deprecated", minAppVersion: "1.2.0", readmeUrl: "https://example.test/docs", compatibilityError: undefined }),
+            expect.objectContaining({ id: "too-new", status: "active", minAppVersion: "2.0.0", compatibilityError: "Requires desktop app 2.0.0 or newer" }),
+        ]);
+        await expect(manager.find("private", "too-new")).rejects.toThrow("Requires desktop app 2.0.0 or newer");
+    });
+
+    it("does not gate private entries on compatibility when the app version is unknown", async () => {
+        const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions: [{ ...entry, minAppVersion: "2.0.0" }] })));
+        const catalog = await new ExtensionCatalogManager(() => [source], fetcher).fetch();
+        expect(catalog.entries[0]).toMatchObject({ minAppVersion: "2.0.0", compatibilityError: undefined });
+    });
+
+    it("rejects a private source with an invalid minimum app version", async () => {
+        const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions: [{ ...entry, minAppVersion: "not-semver" }] })));
+        const catalog = await new ExtensionCatalogManager(() => [source], fetcher, publicConfig).fetch();
+        expect(catalog.entries).toEqual([]);
+        expect(catalog.issues).toEqual([expect.stringContaining("Invalid extension minimum app version")]);
+    });
+
     it("rejects malformed entries without leaking partial source results", async () => {
         const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions: [entry, { ...entry }] })));
         const catalog = await new ExtensionCatalogManager(() => [source], fetcher).fetch();
