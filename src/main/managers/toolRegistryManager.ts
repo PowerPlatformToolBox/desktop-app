@@ -905,11 +905,11 @@ export class ToolRegistryManager extends EventEmitter {
                             // Never forward bearer tokens across hosts; re-resolve them for the redirect target.
                             void this.getDownloadAuthHeaders(tool, redirectUrl)
                                 .then((redirectAuthHeaders) => {
-                            redirectProtocol
+                                    redirectProtocol
                                         .get(redirectUrl, { ...this.getRequestOptions(redirectUrl), ...(redirectAuthHeaders ? { headers: redirectAuthHeaders } : {}) }, (redirectRes) => {
-                                    this.handleDownloadResponse(redirectRes, downloadPath, toolPath, resolve, reject);
-                                })
-                                .on("error", reject);
+                                            this.handleDownloadResponse(redirectRes, downloadPath, toolPath, resolve, reject);
+                                        })
+                                        .on("error", reject);
                                 })
                                 .catch(reject);
                         } else {
@@ -1023,9 +1023,30 @@ export class ToolRegistryManager extends EventEmitter {
         }
     }
 
+    /**
+     * npm-published archives (npm pack/publish) wrap the tool in a single folder, conventionally "package/".
+     * When the extracted root has no package.json but consists of exactly one directory that contains one,
+     * hoist that directory's contents so the tool is laid out the same way as directly-packed archives.
+     */
+    private normalizeExtractedToolLayout(toolPath: string): void {
+        if (fs.existsSync(path.join(toolPath, "package.json"))) return;
+        const entries = fs.readdirSync(toolPath, { withFileTypes: true });
+        const wrapper = entries[0];
+        if (entries.length !== 1 || !wrapper.isDirectory() || !fs.existsSync(path.join(toolPath, wrapper.name, "package.json"))) return;
+
+        // Rename the wrapper first so hoisted entries can reuse its name (e.g. package/package).
+        const stagingName = path.join(toolPath, ".pptb-wrapper");
+        fs.renameSync(path.join(toolPath, wrapper.name), stagingName);
+        for (const entry of fs.readdirSync(stagingName)) {
+            fs.renameSync(path.join(stagingName, entry), path.join(toolPath, entry));
+        }
+        fs.rmdirSync(stagingName);
+    }
+
     private async installStagedTool(tool: ToolRegistryEntry, toolPath: string, installPath: string): Promise<ToolManifest> {
         const toolId = tool.id;
         await this.downloadTool(tool, toolPath);
+        this.normalizeExtractedToolLayout(toolPath);
 
         // Load tool metadata from package.json
         const packageJsonPath = path.join(toolPath, "package.json");
