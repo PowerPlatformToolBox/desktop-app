@@ -17,8 +17,9 @@ import * as https from "https";
 import * as path from "path";
 import { EVENT_CHANNELS } from "../../common/ipc/channels";
 import { logError, logInfo, logWarn } from "../../common/logger";
-import { Connection } from "../../common/types";
+import { Connection, MarketplaceSourceAuth } from "../../common/types";
 import { DATAVERSE_API_VERSION } from "../constants";
+import { AZURE_STORAGE_SCOPE, marketplaceSignInRequiredError } from "../utils/marketplaceAuth";
 import { BrowserManager } from "./browserManager";
 import { EncryptionManager } from "./encryptionManager";
 import type { ProxyManager } from "./proxyManager";
@@ -1226,6 +1227,41 @@ export class AuthManager {
         const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, request.scopes, redirectUri, msalApp);
         const account = authResult.msalAccountId ? await msalApp.getTokenCache().getAccountByHomeId(authResult.msalAccountId) : null;
         return { accessToken: authResult.accessToken, expiresOn: authResult.expiresOn, username: account?.username };
+    }
+
+    /**
+     * Acquire a Microsoft Entra token for an authenticated private marketplace source (Azure Storage scope).
+     * Silent acquisition is attempted first using the persisted account for the source. When it fails and
+     * `interactive` is false (background registry/catalog fetches), a sign-in-required error is thrown so the
+     * UI can offer an explicit Sign in action; interactive sign-in uses the system browser.
+     * An optional `tenantId` (e.g. parsed from a WWW-Authenticate challenge) overrides the configured tenant.
+     */
+    async acquireMarketplaceToken(sourceId: string, auth: MarketplaceSourceAuth, options: { interactive: boolean; tenantId?: string }): Promise<string> {
+        const tenantId = options.tenantId || auth.tenantId || "organizations";
+        const msalApp = this.getMsalApp(`marketplace:${sourceId}:${auth.clientId}:${tenantId}`, auth.clientId, tenantId, true);
+        const scopes = [AZURE_STORAGE_SCOPE];
+
+        const accounts = await msalApp.getTokenCache().getAllAccounts();
+        const account = accounts[0];
+        if (account) {
+            try {
+                const response = await msalApp.acquireTokenSilent({ account, scopes });
+                return response.accessToken;
+            } catch {
+                if (!options.interactive) throw marketplaceSignInRequiredError();
+                logInfo(`[AuthManager] Silent marketplace token acquisition failed for source ${sourceId}; starting interactive login`);
+            }
+        } else if (!options.interactive) {
+            throw marketplaceSignInRequiredError();
+        }
+
+        const port = await this.findAvailablePort();
+        const redirectUri = `http://localhost:${port}`;
+        const authCodeUrl = await msalApp.getAuthCodeUrl({ scopes, redirectUri });
+        // The default system browser is used; marketplace sources have no browser profile settings
+        const browserContext = { id: `marketplace:${sourceId}`, name: sourceId, url: "", environment: "Production", authenticationType: "external", createdAt: "" } as Connection;
+        const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, scopes, redirectUri, msalApp);
+        return authResult.accessToken;
     }
 
     /**

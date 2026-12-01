@@ -2,7 +2,7 @@
 
 This guide explains how to configure a private marketplace for the desktop app and the prerequisites needed for it to work correctly.
 
-> Note: This document describes the current v1 implementation. In v1, the app supports configuring additional marketplace sources, but authenticated private marketplace flows are not yet supported end-to-end. Support for authenticated private marketplace configuration is planned for v2.
+> Note: This document describes the current implementation. The app supports configuring additional marketplace sources with either anonymous/SAS access or Microsoft Entra ID authentication (see [Microsoft Entra ID authentication](#microsoft-entra-id-authentication-no-sas-tokens)).
 
 ## Overview
 
@@ -100,7 +100,7 @@ For a secure private marketplace deployment, the recommended approach is:
 
 For the current v1 implementation, a practical pattern is to host the registry and package files in Azure Blob Storage and let each end user supply their own read-only SAS token when configuring the marketplace URL in the app. The admin can generate and keep the SAS token private, while each user pastes their own token into the marketplace source URL. This is supported in v1.
 
-Authenticated private marketplace flows that require the desktop app to sign in with Entra ID are planned for v2.
+If you prefer not to distribute SAS tokens at all, use [Microsoft Entra ID authentication](#microsoft-entra-id-authentication-no-sas-tokens) instead.
 
 ### Example architecture
 
@@ -187,6 +187,12 @@ This pattern is useful when you want short-lived, per-scope access to a private 
 
 The marketplace expects tool packages to be distributed as `.tar.gz` archives. A typical approach is to package the tool folder contents so the archive can be downloaded and extracted by the app.
 
+**npm-published packages work as-is.** Archives produced by `npm pack` or `npm publish` wrap the tool in a single `package/` folder; the app detects this layout and hoists the contents automatically. This means a registry `downloadUrl` can point directly at an npm-hosted tarball, for example:
+
+```text
+https://registry.npmjs.org/<package-name>/-/<package-name>-<version>.tgz
+```
+
 If you are working from a local tool folder such as:
 
 ```text
@@ -271,11 +277,48 @@ az storage blob generate-sas \
 
 ### Security notes
 
-- For v1, SAS is the supported approach for private marketplace access.
-- Keep SAS tokens read-only and short-lived.
+- SAS and Microsoft Entra ID are both supported approaches for private marketplace access.
+- Keep SAS tokens read-only and short-lived, or avoid them entirely with Entra ID authentication.
 - Avoid exposing secrets in the registry JSON.
-- If the registry is meant for a limited audience, place it behind Azure Front Door, API Management, or a small authenticated proxy.
-- Entra ID-based authenticated flows are planned for v2 and are not part of the v1 implementation.
+- If the registry is meant for a limited audience, place it behind Azure Front Door, API Management, or a small authenticated proxy — or require Entra ID sign-in on the storage account.
+
+## Microsoft Entra ID authentication (no SAS tokens)
+
+Private marketplace sources can be hosted on Azure Blob Storage containers that disallow anonymous and SAS access entirely. The app answers the storage account's bearer authentication challenges with Microsoft Entra ID tokens acquired through the same sign-in flow used elsewhere in the app (system browser, silent token renewal from a persisted account).
+
+This applies to all four download paths:
+
+- the tools `registry.json` fetch
+- tool package downloads
+- the connection-provider extension catalog fetch (the `extensions` array in the same registry JSON)
+- extension package downloads
+
+### One-time admin setup
+
+1. Create (or reuse) a Microsoft Entra **app registration** for the marketplace:
+    - Supported account types: accounts in your organization.
+    - Add a **Mobile and desktop applications** platform with the redirect URI `http://localhost` (the app listens on an ephemeral localhost port during sign-in).
+    - Under **API permissions**, add the delegated permission **Azure Storage → user_impersonation**, and grant admin consent if your tenant requires it.
+2. On the storage account (or container), grant marketplace users the **Storage Blob Data Reader** role.
+3. Disable anonymous blob access and, if desired, disallow shared key/SAS authorization on the storage account.
+
+### Per-user configuration
+
+1. In **Settings → Marketplace**, add (or edit) the private source with the plain registry URL — no SAS token:
+
+    ```text
+    https://<storage-account>.blob.core.windows.net/pptb-tools/registry.json
+    ```
+
+2. Enable **Entra sign-in** on the source and enter the **application (client) ID** from the admin's app registration. The **tenant ID** is optional — when omitted, the app discovers it from the storage account's `WWW-Authenticate` challenge. These fields only appear when the registry URL is hosted on an Azure Blob Storage endpoint (`*.blob.core.windows.net` and sovereign-cloud equivalents); they are hidden and ignored for other hosts.
+3. Ensure every `downloadUrl` in the registry is on the **same host** as the registry URL. Bearer tokens are only ever attached to HTTPS requests to that host and are never forwarded across redirects to other hosts.
+
+### Sign-in behavior
+
+- Background registry and catalog loads only attempt **silent** token acquisition. When an interactive sign-in is needed, the marketplace shows a banner naming the source with a **Sign in** button; the browser only opens when the user selects it.
+- The signed-in account is persisted (encrypted) per source, so subsequent loads are silent.
+- The Extensions → Browse view shares the same source sign-in: signing in from the Marketplace banner also authenticates the extension catalog and extension downloads.
+- HTTP 403 after sign-in means the account lacks data-plane access — check the **Storage Blob Data Reader** role assignment.
 
 ## Notes
 
@@ -291,5 +334,6 @@ If the private marketplace does not appear as expected:
 - Confirm the endpoint returns HTTP 200 and valid JSON.
 - Check that the JSON uses the expected `tools` array format.
 - Ensure the source is enabled in settings.
+- For Entra-authenticated sources, a "Sign-in required" banner entry means silent authentication failed — select **Sign in** next to the source in the Marketplace view. An HTTP 403 afterwards means the account lacks the Storage Blob Data Reader role.
 - Confirm the tool IDs are unique or that private sources are intended to override the built-in marketplace entries.
 - If the tool shows a blank "by" label, confirm the tool entry includes `authors` (array or comma-separated string).

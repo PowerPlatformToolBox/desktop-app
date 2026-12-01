@@ -130,12 +130,16 @@ export class SettingsManager {
             normalized.unshift(this.getDefaultMarketplaceSources()[0]);
         }
 
-        const normalizedSources = normalized.map((source, index) => ({
-            ...source,
-            id: source.id || `marketplace-${index + 1}`,
-            type: source.type || (source.id === "builtin-pptb" ? "builtin" : "private"),
-            enabled: typeof source.enabled === "boolean" ? source.enabled : source.type === "builtin" ? true : false,
-        }));
+        const normalizedSources = normalized.map((source, index) => {
+            const type = source.type || (source.id === "builtin-pptb" ? "builtin" : "private");
+            return {
+                ...source,
+                id: source.id || `marketplace-${index + 1}`,
+                type,
+                enabled: typeof source.enabled === "boolean" ? source.enabled : source.type === "builtin" ? true : false,
+                auth: type === "private" ? this.normalizeMarketplaceSourceAuth(source.auth) : undefined,
+            };
+        });
 
         const builtInSource = normalizedSources.find((source) => source.id === "builtin-pptb");
         if (builtInSource) {
@@ -144,6 +148,16 @@ export class SettingsManager {
         }
 
         return normalizedSources;
+    }
+
+    /** Keep only well-formed Entra auth configurations; anything else means the source is unauthenticated. */
+    private normalizeMarketplaceSourceAuth(auth: MarketplaceSource["auth"]): MarketplaceSource["auth"] {
+        const clientId = typeof auth?.clientId === "string" ? auth.clientId.trim() : "";
+        if (auth?.type !== "entra" || !clientId) {
+            return undefined;
+        }
+        const tenantId = typeof auth.tenantId === "string" ? auth.tenantId.trim() : "";
+        return { type: "entra", clientId, ...(tenantId ? { tenantId } : {}) };
     }
 
     private getMarketplaceSourcesFromStore(): MarketplaceSource[] {

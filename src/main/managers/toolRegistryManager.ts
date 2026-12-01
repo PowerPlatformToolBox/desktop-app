@@ -29,6 +29,7 @@ import {
 import { compareVersions } from "../../common/utils/version";
 import { AZURE_BLOB_BASE_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from "../constants";
 import { loadOfflineMockRegistryTools, OfflineMockRegistryTool } from "../utils/mockRegistry";
+import { buildMarketplaceAuthHeaders, canSendMarketplaceToken, isMarketplaceSignInRequiredError, MarketplaceTokenProvider, parseBearerChallengeTenantId } from "../utils/marketplaceAuth";
 import { validateToolPackageKind } from "../utils/extensionPackage";
 import { normalizeWorkerMetadata, readWorkerMetadata } from "../utils/workerMetadata";
 import { InstallIdManager } from "./installIdManager";
@@ -277,6 +278,7 @@ export class ToolRegistryManager extends EventEmitter {
     private installIdManager: InstallIdManager | null = null;
     private azureBlobBaseUrl: string;
     private settingsManager: { getMarketplaceSources(): MarketplaceSource[] } | null = null;
+    private marketplaceTokenProvider: MarketplaceTokenProvider | null = null;
     private proxyManager?: ProxyManager;
 
     // Registry fetch de-duping + caching
@@ -423,10 +425,12 @@ export class ToolRegistryManager extends EventEmitter {
                 result = source.type === "builtin" ? await this.fetchBuiltinRegistryForSource(source) : { tools: await this.fetchRegistryFromMarketplaceUrl(source) };
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
-                if (source.type === "private") {
+                const requiresSignIn = isMarketplaceSignInRequiredError(error);
+                if (source.type === "private" && !requiresSignIn) {
+                    // Needing to sign in is an expected state, not a telemetry-worthy failure.
                     this.reportMarketplaceFailure("private-source", error);
                 }
-                issues.push({ sourceId: source.id, sourceLabel: source.label, sourceType: source.type, severity: "error", message });
+                issues.push({ sourceId: source.id, sourceLabel: source.label, sourceType: source.type, severity: "error", message, ...(requiresSignIn ? { requiresSignIn } : {}) });
                 failures.push(`${source.label}: ${message}`);
                 continue;
             }
@@ -536,17 +540,23 @@ export class ToolRegistryManager extends EventEmitter {
         });
     }
 
+    /** Set the provider used to acquire Entra tokens for authenticated marketplace sources. */
+    setMarketplaceTokenProvider(provider: MarketplaceTokenProvider): void {
+        this.marketplaceTokenProvider = provider;
+    }
+
     /**
      * GET a registry index file and return its body. Rejects on non-200, network errors, and timeouts.
+     * Non-200 errors carry `statusCode` and `wwwAuthenticate` so callers can answer bearer challenges.
      */
-    private fetchRegistryJsonText(registryUrl: string): Promise<string> {
+    private fetchRegistryJsonText(registryUrl: string, headers?: Record<string, string>): Promise<string> {
         const timeoutMs = ToolRegistryManager.REGISTRY_REQUEST_TIMEOUT_MS;
         return new Promise<string>((resolve, reject) => {
             const protocol = registryUrl.startsWith("https") ? https : http;
-            const request = protocol.get(registryUrl, this.getRequestOptions(registryUrl, timeoutMs), (res) => {
+            const request = protocol.get(registryUrl, { ...this.getRequestOptions(registryUrl, timeoutMs), ...(headers ? { headers } : {}) }, (res) => {
                 if (res.statusCode !== 200) {
                     res.resume();
-                    reject(new Error(`Registry request failed (HTTP ${res.statusCode})`));
+                    reject(Object.assign(new Error(`Registry request failed (HTTP ${res.statusCode})`), { statusCode: res.statusCode, wwwAuthenticate: res.headers["www-authenticate"] }));
                     return;
                 }
                 const chunks: Buffer[] = [];
@@ -561,6 +571,47 @@ export class ToolRegistryManager extends EventEmitter {
         });
     }
 
+    /**
+     * Acquire a token for an Entra-authenticated source and run the request with bearer headers.
+     * A 401 bearer challenge naming a different tenant is answered once with a token for that tenant.
+     */
+    private async requestWithMarketplaceAuth<T>(source: MarketplaceSource, request: (headers: Record<string, string>) => Promise<T>): Promise<T> {
+        if (!source.auth) {
+            return request({});
+        }
+        if (!this.marketplaceTokenProvider) {
+            throw new Error("Microsoft Entra authentication is not available for marketplace sources.");
+        }
+        const token = await this.marketplaceTokenProvider(source, { interactive: false });
+        try {
+            return await request(buildMarketplaceAuthHeaders(token));
+        } catch (error) {
+            const status = (error as { statusCode?: number }).statusCode;
+            const challengeTenant = status === 401 ? parseBearerChallengeTenantId((error as { wwwAuthenticate?: string }).wwwAuthenticate) : undefined;
+            if (challengeTenant && challengeTenant !== source.auth.tenantId) {
+                const retryToken = await this.marketplaceTokenProvider(source, { interactive: false, tenantId: challengeTenant });
+                try {
+                    return await request(buildMarketplaceAuthHeaders(retryToken));
+                } catch (retryError) {
+                    throw this.describeMarketplaceAuthFailure(retryError);
+                }
+            }
+            throw this.describeMarketplaceAuthFailure(error);
+        }
+    }
+
+    /** Translate authenticated-request failures into actionable messages. */
+    private describeMarketplaceAuthFailure(error: unknown): unknown {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 403) {
+            return new Error("Access denied (HTTP 403). The signed-in account needs read access to the storage (e.g. the Storage Blob Data Reader role).");
+        }
+        if (status === 401) {
+            return new Error("Authentication was not accepted (HTTP 401). Verify the app registration, tenant and account access, then sign in again.");
+        }
+        return error;
+    }
+
     private async fetchRegistryFromMarketplaceUrl(source: MarketplaceSource): Promise<ToolRegistryEntry[]> {
         if (!source.url) {
             throw new Error("No registry URL is configured for this marketplace source.");
@@ -570,7 +621,7 @@ export class ToolRegistryManager extends EventEmitter {
         // Private source URLs are customer-specific; never include them in logs (logs are forwarded to Sentry).
         logInfo(`[ToolRegistry] Fetching registry from private marketplace source ${source.id}`);
 
-        const rawJson = await this.fetchRegistryJsonText(registryUrl);
+        const rawJson = await this.requestWithMarketplaceAuth(source, (headers) => this.fetchRegistryJsonText(registryUrl, headers));
 
         let registryData: AzureBlobRegistryFile;
         try {
@@ -816,29 +867,51 @@ export class ToolRegistryManager extends EventEmitter {
     }
 
     /**
+     * Bearer headers for downloading from an Entra-authenticated source.
+     * Only issued when the download URL is on the same HTTPS host as the source registry.
+     */
+    private async getDownloadAuthHeaders(tool: ToolRegistryEntry, downloadUrl: string): Promise<Record<string, string> | undefined> {
+        if (!tool.marketplaceSourceId || !this.marketplaceTokenProvider) {
+            return undefined;
+        }
+        const source = this.settingsManager?.getMarketplaceSources().find((candidate) => candidate.id === tool.marketplaceSourceId);
+        if (!source?.auth || !canSendMarketplaceToken(downloadUrl, source)) {
+            return undefined;
+        }
+        const token = await this.marketplaceTokenProvider(source, { interactive: false });
+        return buildMarketplaceAuthHeaders(token);
+    }
+
+    /**
      * Download a tool from the registry
      */
     async downloadTool(tool: ToolRegistryEntry, toolPath = path.join(this.toolsDirectory, tool.id)): Promise<string> {
         const downloadPath = `${toolPath}.tar.gz`;
 
         logInfo(`[ToolRegistry] Downloading tool ${tool.id} from ${tool.downloadUrl}`);
+        const authHeaders = await this.getDownloadAuthHeaders(tool, tool.downloadUrl);
 
         return new Promise((resolve, reject) => {
             const protocol = tool.downloadUrl.startsWith("https") ? https : http;
 
             protocol
-                .get(tool.downloadUrl, this.getRequestOptions(tool.downloadUrl), (res) => {
+                .get(tool.downloadUrl, { ...this.getRequestOptions(tool.downloadUrl), ...(authHeaders ? { headers: authHeaders } : {}) }, (res) => {
                     if (res.statusCode === 302 || res.statusCode === 301) {
                         // Handle redirects
                         const redirectUrl = res.headers.location;
                         if (redirectUrl) {
                             logInfo(`[ToolRegistry] Following redirect to ${redirectUrl}`);
                             const redirectProtocol = redirectUrl.startsWith("https") ? https : http;
+                            // Never forward bearer tokens across hosts; re-resolve them for the redirect target.
+                            void this.getDownloadAuthHeaders(tool, redirectUrl)
+                                .then((redirectAuthHeaders) => {
                             redirectProtocol
-                                .get(redirectUrl, this.getRequestOptions(redirectUrl), (redirectRes) => {
+                                        .get(redirectUrl, { ...this.getRequestOptions(redirectUrl), ...(redirectAuthHeaders ? { headers: redirectAuthHeaders } : {}) }, (redirectRes) => {
                                     this.handleDownloadResponse(redirectRes, downloadPath, toolPath, resolve, reject);
                                 })
                                 .on("error", reject);
+                                })
+                                .catch(reject);
                         } else {
                             reject(new Error("Redirect without location header"));
                         }

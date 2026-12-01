@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { lt, valid } from "semver";
 import type { ExtensionCatalog, ExtensionCatalogEntry, MarketplaceSource } from "../../common/types";
+import { buildMarketplaceAuthHeaders, canSendMarketplaceToken, MarketplaceTokenProvider, parseBearerChallengeTenantId } from "../utils/marketplaceAuth";
 
 export const PUBLIC_EXTENSION_SOURCE_ID = "builtin-pptb";
 
@@ -22,6 +23,7 @@ export class ExtensionCatalogManager {
         private readonly sources: () => MarketplaceSource[],
         private readonly request: typeof fetch,
         private readonly publicCatalog?: PublicCatalogConfig,
+        private readonly marketplaceToken?: MarketplaceTokenProvider,
     ) {}
 
     private async fetchPublic(): Promise<CatalogPackage[]> {
@@ -116,18 +118,43 @@ export class ExtensionCatalogManager {
         return lt(appVersion, minAppVersion) ? `Requires desktop app ${minAppVersion} or newer` : undefined;
     }
 
-    async readUrl(url: string, limit: number): Promise<Buffer> {
+    /** Bearer headers for an Entra-authenticated source, only for HTTPS requests to the source's own host. */
+    private async getMarketplaceAuthHeaders(url: string, source: MarketplaceSource | undefined, tenantId?: string): Promise<Record<string, string> | undefined> {
+        if (!source?.auth || !this.marketplaceToken || !canSendMarketplaceToken(url, source)) return undefined;
+        const token = await this.marketplaceToken(source, { interactive: false, tenantId });
+        return buildMarketplaceAuthHeaders(token);
+    }
+
+    async readUrl(url: string, limit: number, source?: MarketplaceSource): Promise<Buffer> {
         let current = new URL(url);
-        for (let redirects = 0; redirects < 5; redirects++) {
+        let tenantOverride: string | undefined;
+        let challengeAnswered = false;
+        let redirects = 0;
+        while (redirects < 5) {
             if (current.protocol !== "https:" || current.username || current.password) throw new Error("Extension URLs must use HTTPS and cannot contain credentials");
-            const response = await this.request(current.href, { redirect: "manual", signal: AbortSignal.timeout(30000) });
+            const headers = await this.getMarketplaceAuthHeaders(current.href, source, tenantOverride);
+            const response = await this.request(current.href, { redirect: "manual", signal: AbortSignal.timeout(30000), ...(headers ? { headers } : {}) });
             if ([301, 302, 303, 307, 308].includes(response.status)) {
                 const location = response.headers.get("location");
                 if (!location) throw new Error("Extension download redirect is missing a location");
                 current = new URL(location, current);
+                redirects++;
                 continue;
             }
-            if (!response.ok) throw new Error(`Extension request failed (HTTP ${response.status})`);
+            if (response.status === 401 && headers && !challengeAnswered) {
+                // Answer a bearer challenge naming a different tenant once with a token for that tenant.
+                const challengeTenant = parseBearerChallengeTenantId(response.headers.get("www-authenticate") ?? undefined);
+                if (challengeTenant && challengeTenant !== source?.auth?.tenantId) {
+                    challengeAnswered = true;
+                    tenantOverride = challengeTenant;
+                    continue;
+                }
+            }
+            if (!response.ok) {
+                if (headers && response.status === 403) throw new Error("Access denied (HTTP 403). The signed-in account needs read access to the storage (e.g. the Storage Blob Data Reader role).");
+                if (headers && response.status === 401) throw new Error("Authentication was not accepted (HTTP 401). Verify the app registration, tenant and account access, then sign in again.");
+                throw new Error(`Extension request failed (HTTP ${response.status})`);
+            }
             if (!response.body) throw new Error("Extension response has no body");
             const reader = response.body.getReader();
             const chunks: Buffer[] = [];
@@ -167,7 +194,7 @@ export class ExtensionCatalogManager {
             try {
                 if (source.id === PUBLIC_EXTENSION_SOURCE_ID) throw new Error("Source ID conflicts with the public marketplace");
                 const sourceEntries: CatalogPackage[] = [];
-                const data: unknown = JSON.parse((await this.readUrl(source.url, 2 * 1024 * 1024)).toString("utf8"));
+                const data: unknown = JSON.parse((await this.readUrl(source.url, 2 * 1024 * 1024, source)).toString("utf8"));
                 if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Catalog must be an object");
                 const extensions = (data as Record<string, unknown>).extensions;
                 if (extensions === undefined) continue;
@@ -237,7 +264,8 @@ export class ExtensionCatalogManager {
     }
 
     async download(entry: CatalogPackage): Promise<Buffer> {
-        const data = await this.readUrl(entry.downloadUrl, 100 * 1024 * 1024);
+        const source = this.sources().find((candidate) => candidate.id === entry.sourceId);
+        const data = await this.readUrl(entry.downloadUrl, 100 * 1024 * 1024, source);
         if (entry.checksum && createHash("sha256").update(data).digest("hex") !== entry.checksum.toLowerCase()) {
             throw new Error("Extension package checksum does not match the catalog");
         }

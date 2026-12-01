@@ -104,6 +104,18 @@ export interface LastUsedToolUpdate {
     lastUsedAt?: string;
 }
 
+/**
+ * Microsoft Entra ID authentication configuration for a private marketplace source.
+ * Used to answer bearer challenges from storage that requires authentication (no SAS tokens).
+ */
+export interface MarketplaceSourceAuth {
+    type: "entra";
+    /** App registration (public client) with delegated Azure Storage user_impersonation permission. */
+    clientId: string;
+    /** Directory (tenant) ID. When omitted, the tenant is discovered from the WWW-Authenticate challenge or defaults to "organizations". */
+    tenantId?: string;
+}
+
 export interface MarketplaceSource {
     id: string;
     type: "builtin" | "private";
@@ -111,6 +123,8 @@ export interface MarketplaceSource {
     url: string;
     enabled: boolean;
     description?: string;
+    /** When set, requests to this source (and its downloads) answer authentication challenges with Entra bearer tokens. */
+    auth?: MarketplaceSourceAuth;
 }
 
 /**
@@ -123,6 +137,8 @@ export interface MarketplaceSourceIssue {
     sourceType: MarketplaceSource["type"];
     severity: "error" | "warning";
     message: string;
+    /** The source requires an interactive Microsoft Entra sign-in before it can be loaded. */
+    requiresSignIn?: boolean;
 }
 
 /**

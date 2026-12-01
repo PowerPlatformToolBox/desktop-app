@@ -189,6 +189,22 @@ describe("SettingsManager", () => {
 
             expect(manager.getMarketplaceSources().find((source) => source.id === "builtin-pptb")?.enabled).toBe(false);
         });
+
+        it("keeps well-formed Entra auth configurations and drops malformed ones", () => {
+            const base = { type: "private" as const, url: "https://example.contoso.test/registry.json", enabled: true };
+            manager.updateUserSettings({
+                marketplaceSources: [
+                    { ...base, id: "with-auth", label: "With auth", auth: { type: "entra", clientId: "  client-1  ", tenantId: " tenant-1 " } },
+                    { ...base, id: "no-client", label: "No client", auth: { type: "entra", clientId: "  " } },
+                    { ...base, id: "wrong-type", label: "Wrong type", auth: { type: "sas", clientId: "client-2" } as unknown as MarketplaceSource["auth"] },
+                ],
+            });
+
+            const sources = manager.getMarketplaceSources();
+            expect(sources.find((source) => source.id === "with-auth")?.auth).toEqual({ type: "entra", clientId: "client-1", tenantId: "tenant-1" });
+            expect(sources.find((source) => source.id === "no-client")?.auth).toBeUndefined();
+            expect(sources.find((source) => source.id === "wrong-type")?.auth).toBeUndefined();
+        });
     });
 
     // -----------------------------------------------------------------------

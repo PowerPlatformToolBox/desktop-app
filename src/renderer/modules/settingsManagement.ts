@@ -99,24 +99,36 @@ function renderSentryTelemetrySettingsRow(): string {
     `;
 }
 
-function renderMarketplaceSourcesList(sources: MarketplaceSource[]): string {
-    const privateSources = sources.filter((source) => source.type !== "builtin");
-    if (privateSources.length === 0) {
-        return `
-            <div class="settings-vscode-item-description" style="margin-top: 8px;">
-                No private marketplace sources configured yet.
-            </div>
-        `;
+/**
+ * Entra marketplace authentication answers Azure Storage bearer challenges, so the auth fields are
+ * only relevant (and shown) for registry URLs hosted on an Azure Blob Storage endpoint.
+ */
+function isEntraAuthCapableMarketplaceUrl(url: string): boolean {
+    try {
+        return /\.blob\.core\.(windows\.net|usgovcloudapi\.net|chinacloudapi\.cn)$/i.test(new URL(url.trim()).hostname);
+    } catch {
+        return false;
     }
+}
 
-    return privateSources
-        .map((source) => {
-            const sourceId = source.id || `marketplace-${Math.random().toString(36).slice(2, 9)}`;
-            return `
-                <div class="settings-vscode-marketplace-source-row" data-source-id="${escapeHtml(sourceId)}">
+function renderMarketplaceSourceRow(source: Partial<MarketplaceSource> & { id: string }): string {
+    const auth = source.auth;
+    const showAuthFields = isEntraAuthCapableMarketplaceUrl(source.url || "");
+    return `
+                <div class="settings-vscode-marketplace-source-row" data-source-id="${escapeHtml(source.id)}">
                     <div class="settings-vscode-marketplace-source-fields">
                         <input type="text" class="fluent-input settings-vscode-input settings-vscode-marketplace-source-label-input" data-field="label" value="${escapeHtml(source.label || "")}" placeholder="Display name" />
                         <input type="text" class="fluent-input settings-vscode-input settings-vscode-marketplace-source-url-input" data-field="url" value="${escapeHtml(source.url || "")}" placeholder="https://.../registry.json" />
+                    </div>
+                    <div class="settings-vscode-marketplace-source-fields settings-vscode-marketplace-source-auth-fields"${showAuthFields ? "" : ' style="display: none;"'}>
+                        <label class="settings-vscode-checkbox-label" title="Authenticate requests to this source with Microsoft Entra ID (for storage that disallows anonymous access)">
+                            <input type="checkbox" class="settings-vscode-checkbox" data-field="authEnabled" ${auth ? "checked" : ""} />
+                            <span>Entra sign-in</span>
+                        </label>
+                        <span class="settings-vscode-marketplace-source-auth-inputs"${auth ? "" : ' style="display: none;"'}>
+                            <input type="text" class="fluent-input settings-vscode-input" data-field="authClientId" value="${escapeHtml(auth?.clientId || "")}" placeholder="Entra application (client) ID" />
+                            <input type="text" class="fluent-input settings-vscode-input" data-field="authTenantId" value="${escapeHtml(auth?.tenantId || "")}" placeholder="Tenant ID (optional)" />
+                        </span>
                     </div>
                     <div class="settings-vscode-marketplace-source-actions">
                         <label class="settings-vscode-checkbox-label">
@@ -127,8 +139,19 @@ function renderMarketplaceSourcesList(sources: MarketplaceSource[]): string {
                     </div>
                 </div>
             `;
-        })
-        .join("");
+}
+
+function renderMarketplaceSourcesList(sources: MarketplaceSource[]): string {
+    const privateSources = sources.filter((source) => source.type !== "builtin");
+    if (privateSources.length === 0) {
+        return `
+            <div class="settings-vscode-item-description" style="margin-top: 8px;">
+                No private marketplace sources configured yet.
+            </div>
+        `;
+    }
+
+    return privateSources.map((source) => renderMarketplaceSourceRow({ ...source, id: source.id || `marketplace-${Math.random().toString(36).slice(2, 9)}` })).join("");
 }
 
 function collectMarketplaceSourcesFromSettingsPanel(): MarketplaceSource[] {
@@ -161,6 +184,9 @@ function collectMarketplaceSourcesFromSettingsPanel(): MarketplaceSource[] {
         const label = (row.querySelector<HTMLInputElement>("[data-field='label']")?.value || "").trim();
         const url = (row.querySelector<HTMLInputElement>("[data-field='url']")?.value || "").trim();
         const enabled = row.querySelector<HTMLInputElement>("[data-field='enabled']")?.checked ?? false;
+        const authEnabled = row.querySelector<HTMLInputElement>("[data-field='authEnabled']")?.checked ?? false;
+        const authClientId = (row.querySelector<HTMLInputElement>("[data-field='authClientId']")?.value || "").trim();
+        const authTenantId = (row.querySelector<HTMLInputElement>("[data-field='authTenantId']")?.value || "").trim();
         const sourceId = row.getAttribute("data-source-id") || `marketplace-${sources.length + 1}`;
 
         if (!label && !url) {
@@ -173,6 +199,9 @@ function collectMarketplaceSourcesFromSettingsPanel(): MarketplaceSource[] {
             label,
             url,
             enabled,
+            ...(authEnabled && authClientId && isEntraAuthCapableMarketplaceUrl(url)
+                ? { auth: { type: "entra" as const, clientId: authClientId, ...(authTenantId ? { tenantId: authTenantId } : {}) } }
+                : {}),
         });
     });
 
@@ -255,6 +284,7 @@ function shouldPromptRestartForMarketplaceSourceChanges(previousSources: Marketp
                 label: source.label,
                 url: source.url,
                 enabled: source.enabled,
+                auth: source.auth ?? null,
             }))
             .sort((left, right) => left.id.localeCompare(right.id));
 
@@ -1208,24 +1238,7 @@ export function renderSettingsContent(panel: HTMLElement): void {
     if (addMarketplaceSourceBtn && marketplaceSourcesList) {
         addMarketplaceSourceBtn.addEventListener("click", () => {
             const nextSourceId = `marketplace-${Date.now()}`;
-            marketplaceSourcesList.insertAdjacentHTML(
-                "beforeend",
-                `
-                    <div class="settings-vscode-marketplace-source-row" data-source-id="${escapeHtml(nextSourceId)}">
-                        <div class="settings-vscode-marketplace-source-fields">
-                            <input type="text" class="fluent-input settings-vscode-input settings-vscode-marketplace-source-label-input" data-field="label" placeholder="Display name" />
-                            <input type="text" class="fluent-input settings-vscode-input settings-vscode-marketplace-source-url-input" data-field="url" placeholder="https://.../registry.json" />
-                        </div>
-                        <div class="settings-vscode-marketplace-source-actions">
-                            <label class="settings-vscode-checkbox-label">
-                                <input type="checkbox" class="settings-vscode-checkbox" data-field="enabled" checked />
-                                <span>Enabled</span>
-                            </label>
-                            <button type="button" class="fluent-button fluent-button-secondary" data-action="remove-marketplace-source">Remove</button>
-                        </div>
-                    </div>
-                `,
-            );
+            marketplaceSourcesList.insertAdjacentHTML("beforeend", renderMarketplaceSourceRow({ id: nextSourceId, enabled: true }));
         });
 
         const list = marketplaceSourcesList as HTMLElement & { _pptbBound?: boolean };
@@ -1239,6 +1252,28 @@ export function renderSettingsContent(panel: HTMLElement): void {
                 }
 
                 removeButton.closest(".settings-vscode-marketplace-source-row")?.remove();
+            });
+
+            // The Entra auth fields only apply to Azure Blob Storage URLs; show or hide them as the URL changes.
+            // The client/tenant ID inputs are only shown while the Entra sign-in checkbox is checked.
+            list.addEventListener("input", (event) => {
+                const target = event.target as HTMLElement | null;
+                const field = target?.getAttribute("data-field");
+                const row = target?.closest(".settings-vscode-marketplace-source-row");
+                if (!row) {
+                    return;
+                }
+                if (field === "url") {
+                    const authFields = row.querySelector<HTMLElement>(".settings-vscode-marketplace-source-auth-fields");
+                    if (authFields) {
+                        authFields.style.display = isEntraAuthCapableMarketplaceUrl((target as HTMLInputElement).value || "") ? "" : "none";
+                    }
+                } else if (field === "authEnabled") {
+                    const authInputs = row.querySelector<HTMLElement>(".settings-vscode-marketplace-source-auth-inputs");
+                    if (authInputs) {
+                        authInputs.style.display = (target as HTMLInputElement).checked ? "" : "none";
+                    }
+                }
             });
         }
     }
