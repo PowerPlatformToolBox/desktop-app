@@ -8,6 +8,9 @@ import type { MarketplaceSource } from "../../common/types";
 /** Delegated scope requested for marketplace storage tokens. */
 export const AZURE_STORAGE_SCOPE = "https://storage.azure.com/.default";
 
+/** Delegated scope for Azure DevOps (Artifacts feeds); 499b84ac-… is the well-known Azure DevOps resource ID. */
+export const AZURE_DEVOPS_SCOPE = "499b84ac-1321-427f-aa17-267ca6975798/.default";
+
 /**
  * Azure Storage service version sent with bearer-authenticated requests.
  * Bearer tokens require x-ms-version 2017-11-09 or later; without the header,

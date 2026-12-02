@@ -207,6 +207,35 @@ describe("SettingsManager", () => {
         });
     });
 
+    describe("nuget feeds", () => {
+        it("normalizes feeds, drops invalid URLs, and encrypts basic credentials", () => {
+            manager.setSetting("nugetFeeds", [
+                { id: "ado-basic", url: " https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json ", auth: { type: "basic", username: "any", password: "secret-pat" } },
+                { id: "ado-entra", url: "https://pkgs.dev.azure.com/contoso/_packaging/other/nuget/v3/index.json", auth: { type: "entra", clientId: " client-1 " } },
+                { id: "insecure", url: "http://feed.example/index.json" },
+                { id: "not-index", url: "https://feed.example/v3/" },
+            ]);
+
+            const feeds = manager.getNuGetFeeds();
+            expect(feeds.map((feed) => feed.id)).toEqual(["ado-basic", "ado-entra"]);
+            const basic = feeds[0];
+            expect(basic.url).toBe("https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json");
+            expect(basic.auth).toMatchObject({ type: "basic", username: "any" });
+            expect(basic.auth).not.toHaveProperty("password");
+            expect((basic.auth as { encryptedPassword?: string }).encryptedPassword).not.toBe("secret-pat");
+            expect(manager.decryptNuGetFeedPassword(basic)).toBe("secret-pat");
+            expect(feeds[1].auth).toEqual({ type: "entra", clientId: "client-1" });
+        });
+
+        it("keeps an existing encrypted secret when no new password is supplied", () => {
+            const url = "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json";
+            manager.setSetting("nugetFeeds", [{ id: "ado", url, auth: { type: "basic", password: "secret-pat" } }]);
+            const stored = manager.getNuGetFeeds()[0];
+            manager.setSetting("nugetFeeds", [stored]);
+            expect(manager.decryptNuGetFeedPassword(manager.getNuGetFeeds()[0])).toBe("secret-pat");
+        });
+    });
+
     // -----------------------------------------------------------------------
     // Favorite tools
     // -----------------------------------------------------------------------

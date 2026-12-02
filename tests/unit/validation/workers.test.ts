@@ -34,6 +34,28 @@ describe("worker declarations", () => {
         expect((first.packageInfo as PPTBConfig).workers?.engine.platforms).toEqual(["macos-arm64", "windows-x64"]);
         expect((first.packageInfo as PPTBConfig).workers?.engine).not.toHaveProperty("transport");
     });
+    it("accepts a canonical custom feed source and preserves it in canonical output", () => {
+        const source = "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json";
+        const result = validatePPTBConfig({ workers: { engine: { ...worker, source } } });
+        expect(result.valid).toBe(true);
+        expect((result.packageInfo as PPTBConfig).workers?.engine.source).toBe(source);
+    });
+    it("normalizes an explicit nuget.org source to the default by omitting it", () => {
+        const result = validatePPTBConfig({ workers: { engine: { ...worker, source: "https://api.nuget.org/v3/index.json" } } });
+        expect(result.valid).toBe(true);
+        expect((result.packageInfo as PPTBConfig).workers?.engine).not.toHaveProperty("source");
+    });
+    it.each([
+        "http://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json",
+        "https://user:pat@pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json",
+        "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json?sas=1",
+        "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/",
+        "https://PKGS.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json",
+        "",
+        null,
+    ])("rejects non-canonical or unsafe feed source %p", (source) => {
+        expect(validatePPTBConfig({ workers: { engine: { ...worker, source } } } as unknown as PPTBConfig).valid).toBe(false);
+    });
     it.each(["kind", "packageId", "packageVersion", "command", "dotnet", "platforms"])("requires %s", (field) => {
         const incomplete = { ...worker } as Record<string, unknown>;
         delete incomplete[field];

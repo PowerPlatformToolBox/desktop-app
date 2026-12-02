@@ -4,7 +4,7 @@
  */
 
 import { logError } from "../../common/logger";
-import { buildPreviewFeatureFlags, isValidColorBorderThickness, type MarketplaceSource, type ProxySettings } from "../../common/types";
+import { buildPreviewFeatureFlags, isValidColorBorderThickness, type MarketplaceSource, type NuGetFeed, type ProxySettings } from "../../common/types";
 import { normalizeTelemetryConsent } from "../../common/telemetryConsent";
 import {
     DEFAULT_CATEGORY_COLOR_THICKNESS,
@@ -206,6 +206,76 @@ function collectMarketplaceSourcesFromSettingsPanel(): MarketplaceSource[] {
     });
 
     return sources;
+}
+
+function renderNuGetFeedRow(feed: Partial<NuGetFeed> & { id: string }): string {
+    const auth = feed.auth;
+    const authType = auth?.type ?? "none";
+    const hasStoredSecret = auth?.type === "basic" && !!auth.encryptedPassword;
+    return `
+                <div class="settings-vscode-marketplace-source-row settings-vscode-nuget-feed-row" data-feed-id="${escapeHtml(feed.id)}" data-encrypted-password="${escapeHtml(auth?.type === "basic" ? (auth.encryptedPassword ?? "") : "")}">
+                    <div class="settings-vscode-marketplace-source-fields">
+                        <input type="text" class="fluent-input settings-vscode-input settings-vscode-marketplace-source-url-input" data-field="url" value="${escapeHtml(feed.url || "")}" placeholder="https://pkgs.dev.azure.com/.../nuget/v3/index.json" />
+                        <select class="fluent-input settings-vscode-input" data-field="authType" aria-label="Feed authentication">
+                            <option value="none" ${authType === "none" ? "selected" : ""}>No authentication</option>
+                            <option value="entra" ${authType === "entra" ? "selected" : ""}>Microsoft Entra ID</option>
+                            <option value="basic" ${authType === "basic" ? "selected" : ""}>Username + token (Basic)</option>
+                        </select>
+                    </div>
+                    <div class="settings-vscode-marketplace-source-fields settings-vscode-nuget-feed-auth-fields" data-auth-fields="entra"${authType === "entra" ? "" : ' style="display: none;"'}>
+                        <input type="text" class="fluent-input settings-vscode-input" data-field="authClientId" value="${escapeHtml(auth?.type === "entra" ? auth.clientId : "")}" placeholder="Entra application (client) ID" />
+                        <input type="text" class="fluent-input settings-vscode-input" data-field="authTenantId" value="${escapeHtml(auth?.type === "entra" ? (auth.tenantId ?? "") : "")}" placeholder="Tenant ID (optional)" />
+                    </div>
+                    <div class="settings-vscode-marketplace-source-fields settings-vscode-nuget-feed-auth-fields" data-auth-fields="basic"${authType === "basic" ? "" : ' style="display: none;"'}>
+                        <input type="text" class="fluent-input settings-vscode-input" data-field="authUsername" value="${escapeHtml(auth?.type === "basic" ? (auth.username ?? "") : "")}" placeholder="Username (optional)" />
+                        <input type="password" class="fluent-input settings-vscode-input" data-field="authPassword" placeholder="${hasStoredSecret ? "Leave blank to keep the saved token" : "Personal access token"}" autocomplete="off" />
+                    </div>
+                    <div class="settings-vscode-marketplace-source-actions">
+                        <button type="button" class="fluent-button fluent-button-secondary" data-action="remove-nuget-feed">Remove</button>
+                    </div>
+                </div>
+            `;
+}
+
+function renderNuGetFeedsList(feeds: NuGetFeed[]): string {
+    if (feeds.length === 0) {
+        return `
+            <div class="settings-vscode-item-description" style="margin-top: 8px;">
+                No NuGet feeds registered yet.
+            </div>
+        `;
+    }
+    return feeds.map((feed) => renderNuGetFeedRow(feed)).join("");
+}
+
+function collectNuGetFeedsFromSettingsPanel(): NuGetFeed[] {
+    const listContainer = document.getElementById("nuget-feeds-list") as HTMLElement | null;
+    const feeds: NuGetFeed[] = [];
+    if (!listContainer) {
+        return originalSettings.nugetFeeds ?? [];
+    }
+
+    listContainer.querySelectorAll<HTMLElement>(".settings-vscode-nuget-feed-row").forEach((row) => {
+        const url = (row.querySelector<HTMLInputElement>("[data-field='url']")?.value || "").trim();
+        if (!url) return;
+        const id = row.getAttribute("data-feed-id") || `nuget-feed-${feeds.length + 1}`;
+        const authType = row.querySelector<HTMLSelectElement>("[data-field='authType']")?.value ?? "none";
+        let auth: NuGetFeed["auth"];
+        if (authType === "entra") {
+            const clientId = (row.querySelector<HTMLInputElement>("[data-field='authClientId']")?.value || "").trim();
+            const tenantId = (row.querySelector<HTMLInputElement>("[data-field='authTenantId']")?.value || "").trim();
+            if (clientId) auth = { type: "entra", clientId, ...(tenantId ? { tenantId } : {}) };
+        } else if (authType === "basic") {
+            const username = (row.querySelector<HTMLInputElement>("[data-field='authUsername']")?.value || "").trim();
+            const password = row.querySelector<HTMLInputElement>("[data-field='authPassword']")?.value || "";
+            const encryptedPassword = row.getAttribute("data-encrypted-password") || "";
+            // A typed token replaces the stored one; otherwise the stored encrypted token is kept.
+            if (password || encryptedPassword) auth = { type: "basic", ...(username ? { username } : {}), ...(password ? { password } : { encryptedPassword }) };
+        }
+        feeds.push({ id, url, ...(auth ? { auth } : {}) });
+    });
+
+    return feeds;
 }
 
 function normalizeProxyMode(value: string | undefined): ProxySettings["mode"] {
@@ -461,6 +531,7 @@ export async function loadSettings(): Promise<void> {
             enablePreviewFeatures: Object.values(previewFeatures).some((enabled) => enabled === true),
             previewFeatures,
             marketplaceSources: settings.marketplaceSources ?? [],
+            nugetFeeds: settings.nugetFeeds ?? [],
             sentryTelemetryConsent,
             proxy: proxySettings,
         };
@@ -501,6 +572,10 @@ export async function loadSettings(): Promise<void> {
         }
         if (marketplaceSourcesList) {
             marketplaceSourcesList.innerHTML = renderMarketplaceSourcesList(settings.marketplaceSources ?? []);
+        }
+        const nugetFeedsList = document.getElementById("nuget-feeds-list") as HTMLElement | null;
+        if (nugetFeedsList) {
+            nugetFeedsList.innerHTML = renderNuGetFeedsList(settings.nugetFeeds ?? []);
         }
         if (sentryTelemetryConsentSelect) {
             sentryTelemetryConsentSelect.value = sentryTelemetryConsent ?? "";
@@ -604,6 +679,7 @@ export async function saveSettings(): Promise<void> {
     const previewFeatures = collectPreviewFeatureFlagsFromSettingsPanel();
     const enablePreviewFeatures = Object.values(previewFeatures).some((enabled) => enabled === true);
     const marketplaceSources = collectMarketplaceSourcesFromSettingsPanel();
+    const nugetFeeds = collectNuGetFeedsFromSettingsPanel();
     const sentryTelemetryConsent = normalizeTelemetryConsent(sentryTelemetryConsentSelect?.value);
     const proxy = collectProxySettingsFromPanel();
 
@@ -624,6 +700,7 @@ export async function saveSettings(): Promise<void> {
         enablePreviewFeatures,
         previewFeatures,
         marketplaceSources,
+        nugetFeeds,
         sentryTelemetryConsent,
         proxy,
     };
@@ -680,6 +757,9 @@ export async function saveSettings(): Promise<void> {
     }
     if (JSON.stringify(currentSettings.marketplaceSources) !== JSON.stringify(originalSettings.marketplaceSources ?? [])) {
         changedSettings.marketplaceSources = currentSettings.marketplaceSources;
+    }
+    if (JSON.stringify(currentSettings.nugetFeeds) !== JSON.stringify(originalSettings.nugetFeeds ?? [])) {
+        changedSettings.nugetFeeds = currentSettings.nugetFeeds;
     }
     if ((currentSettings.sentryTelemetryConsent ?? null) !== (originalSettings.sentryTelemetryConsent ?? null)) {
         changedSettings.sentryTelemetryConsent = currentSettings.sentryTelemetryConsent;
@@ -801,6 +881,7 @@ function hasUnsavedChanges(): boolean {
 
     const currentMarketplaceSources = collectMarketplaceSourcesFromSettingsPanel();
     if (JSON.stringify(currentMarketplaceSources) !== JSON.stringify(originalSettings.marketplaceSources ?? [])) return true;
+    if (JSON.stringify(collectNuGetFeedsFromSettingsPanel()) !== JSON.stringify(originalSettings.nugetFeeds ?? [])) return true;
 
     if (proxyModeSelect || proxyManualUrlInput || proxyNoProxyInput || proxyCaBundlePathInput) {
         const currentProxy = collectProxySettingsFromPanel();
@@ -1129,6 +1210,22 @@ export function renderSettingsContent(panel: HTMLElement): void {
                 <div id="marketplace-sources-list"></div>
             </section>
 
+            <section id="settings-section-nuget-feeds" class="settings-vscode-section">
+                <h2 class="settings-vscode-section-title">NuGet Package Feeds</h2>
+
+                <div class="settings-vscode-item">
+                    <div class="settings-vscode-item-info">
+                        <span class="settings-vscode-item-label">Registered feeds for .NET workers</span>
+                        <p class="settings-vscode-item-description">Tools can declare .NET workers sourced from a custom NuGet feed (e.g. a private Azure DevOps Artifacts feed). Register the feed's v3 index.json URL here, with credentials if required, before such workers can be prepared.</p>
+                    </div>
+                    <div class="settings-vscode-item-control">
+                        <button id="sidebar-add-nuget-feed-btn" class="fluent-button fluent-button-secondary settings-vscode-btn">Add feed</button>
+                    </div>
+                </div>
+
+                <div id="nuget-feeds-list"></div>
+            </section>
+
             <section id="settings-section-telemetry" class="settings-vscode-section">
                 <h2 class="settings-vscode-section-title">Telemetry</h2>
                 ${renderSentryTelemetrySettingsRow()}
@@ -1274,6 +1371,34 @@ export function renderSettingsContent(panel: HTMLElement): void {
                         authInputs.style.display = (target as HTMLInputElement).checked ? "" : "none";
                     }
                 }
+            });
+        }
+    }
+
+    // Wire up NuGet feed add/remove actions and auth-type field visibility
+    const addNuGetFeedBtn = panel.querySelector("#sidebar-add-nuget-feed-btn") as HTMLButtonElement | null;
+    const nugetFeedsListContainer = panel.querySelector("#nuget-feeds-list") as HTMLElement | null;
+    if (addNuGetFeedBtn && nugetFeedsListContainer) {
+        addNuGetFeedBtn.addEventListener("click", () => {
+            nugetFeedsListContainer.insertAdjacentHTML("beforeend", renderNuGetFeedRow({ id: `nuget-feed-${Date.now()}` }));
+        });
+
+        const feedList = nugetFeedsListContainer as HTMLElement & { _pptbBound?: boolean };
+        if (!feedList._pptbBound) {
+            feedList._pptbBound = true;
+            feedList.addEventListener("click", (event) => {
+                const target = event.target as HTMLElement | null;
+                const removeButton = target?.closest("[data-action='remove-nuget-feed']") as HTMLButtonElement | null;
+                removeButton?.closest(".settings-vscode-nuget-feed-row")?.remove();
+            });
+            feedList.addEventListener("change", (event) => {
+                const target = event.target as HTMLElement | null;
+                if (target?.getAttribute("data-field") !== "authType") return;
+                const row = target.closest(".settings-vscode-nuget-feed-row");
+                const selected = (target as HTMLSelectElement).value;
+                row?.querySelectorAll<HTMLElement>("[data-auth-fields]").forEach((fields) => {
+                    fields.style.display = fields.getAttribute("data-auth-fields") === selected ? "" : "none";
+                });
             });
         }
     }

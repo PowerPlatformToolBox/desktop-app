@@ -202,6 +202,12 @@ export interface WorkerDeclaration {
     };
     /** Required unique aliases; all must appear alone and names the versioned officially supported PPTB platform matrix. */
     platforms: WorkerPlatform[];
+    /**
+     * Optional NuGet v3 service index URL (ending in /index.json) of a custom package feed, e.g. a private
+     * Azure DevOps Artifacts feed. The feed must be registered by the user in ToolBox settings before the
+     * worker can be prepared; omitted for nuget.org.
+     */
+    source?: string;
 }
 
 export interface NormalizedWorkerDeclaration extends WorkerDeclaration {

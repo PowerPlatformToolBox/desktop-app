@@ -11,6 +11,7 @@ import {
     MarketplaceSource,
     MyToolRating,
     NativeWorkerConsentRecord,
+    NuGetFeed,
     ProxySettings,
     TelemetryConsentChoice,
     ToolSettings,
@@ -18,6 +19,7 @@ import {
 } from "../../common/types";
 import { buildPreviewFeatureFlags, isValidColorBorderThickness, MAX_COLOR_BORDER_THICKNESS, MIN_COLOR_BORDER_THICKNESS } from "../../common/types/settings";
 import { AZURE_BLOB_BASE_URL } from "../constants";
+import { EncryptionManager } from "./encryptionManager";
 
 /**
  * Generates a random authentication token for MCP server access
@@ -35,6 +37,7 @@ export class SettingsManager {
     private store: Store<UserSettings>;
     private toolSettingsStore: Store<{ [toolId: string]: ToolSettings }>;
     private nativeWorkerConsentStore: Store<{ records: Record<string, NativeWorkerConsentRecord> }>;
+    private encryptionManager?: EncryptionManager;
 
     constructor() {
         this.nativeWorkerConsentStore = new Store<{ records: Record<string, NativeWorkerConsentRecord> }>({
@@ -186,6 +189,60 @@ export class SettingsManager {
         this.store.set("marketplaceSources", this.normalizeMarketplaceSources(sources));
     }
 
+    /**
+     * Normalize registered NuGet feeds. Transient plaintext `password` values from the settings UI are
+     * encrypted into `encryptedPassword` (safeStorage) and never persisted or returned in plaintext.
+     */
+    private normalizeNuGetFeeds(feeds?: NuGetFeed[]): NuGetFeed[] {
+        const encryption = this.getEncryptionManager();
+        const normalized: NuGetFeed[] = [];
+        for (const feed of feeds || []) {
+            const url = typeof feed?.url === "string" ? feed.url.trim() : "";
+            if (!url || !this.isValidNuGetFeedUrl(url)) continue;
+            const id = typeof feed.id === "string" && feed.id.trim() ? feed.id.trim() : `nuget-feed-${normalized.length + 1}`;
+            let auth: NuGetFeed["auth"];
+            if (feed.auth?.type === "entra") {
+                const clientId = typeof feed.auth.clientId === "string" ? feed.auth.clientId.trim() : "";
+                const tenantId = typeof feed.auth.tenantId === "string" ? feed.auth.tenantId.trim() : "";
+                if (clientId) auth = { type: "entra", clientId, ...(tenantId ? { tenantId } : {}) };
+            } else if (feed.auth?.type === "basic") {
+                const username = typeof feed.auth.username === "string" ? feed.auth.username.trim() : "";
+                const password = typeof feed.auth.password === "string" ? feed.auth.password : "";
+                const encryptedPassword = password ? encryption.encrypt(password) : typeof feed.auth.encryptedPassword === "string" ? feed.auth.encryptedPassword : "";
+                if (encryptedPassword) auth = { type: "basic", ...(username ? { username } : {}), encryptedPassword };
+            }
+            normalized.push({ id, url, ...(auth ? { auth } : {}) });
+        }
+        return normalized;
+    }
+
+    private isValidNuGetFeedUrl(url: string): boolean {
+        try {
+            const parsed = new URL(url);
+            return parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.pathname.toLowerCase().endsWith("/index.json");
+        } catch {
+            return false;
+        }
+    }
+
+    private getEncryptionManager(): EncryptionManager {
+        if (!this.encryptionManager) {
+            this.encryptionManager = new EncryptionManager();
+        }
+        return this.encryptionManager;
+    }
+
+    /** Registered NuGet feeds (with encrypted credentials) for .NET workers declaring a custom source. */
+    getNuGetFeeds(): NuGetFeed[] {
+        return this.normalizeNuGetFeeds(this.store.get("nugetFeeds") as NuGetFeed[] | undefined);
+    }
+
+    /** Decrypt the Basic-auth secret of a registered feed. Returns an empty string when none is stored. */
+    decryptNuGetFeedPassword(feed: NuGetFeed): string {
+        if (feed.auth?.type !== "basic" || !feed.auth.encryptedPassword) return "";
+        return this.getEncryptionManager().decrypt(feed.auth.encryptedPassword);
+    }
+
     getMarketplaceSources(): MarketplaceSource[] {
         return this.getMarketplaceSourcesFromStore();
     }
@@ -222,6 +279,7 @@ export class SettingsManager {
         return {
             ...settings,
             marketplaceSources: this.getMarketplaceSourcesFromStore(),
+            nugetFeeds: this.getNuGetFeeds(),
             sentryTelemetryConsent: normalizeTelemetryConsent(settings.sentryTelemetryConsent),
             proxy: this.normalizeProxySettings(settings.proxy as ProxySettings | undefined),
         };
@@ -240,6 +298,11 @@ export class SettingsManager {
         Object.entries(settings).forEach(([key, value]) => {
             if (key === "marketplaceSources" && Array.isArray(value)) {
                 this.store.set(key as keyof UserSettings, this.normalizeMarketplaceSources(value as MarketplaceSource[]));
+                return;
+            }
+
+            if (key === "nugetFeeds") {
+                this.store.set("nugetFeeds", this.normalizeNuGetFeeds(value as NuGetFeed[] | undefined));
                 return;
             }
 
@@ -272,6 +335,11 @@ export class SettingsManager {
 
         if (key === "sentryTelemetryConsent") {
             this.setSentryTelemetryConsent(normalizeTelemetryConsent(value));
+            return;
+        }
+
+        if (key === "nugetFeeds") {
+            this.store.set("nugetFeeds", this.normalizeNuGetFeeds(value as NuGetFeed[] | undefined));
             return;
         }
 

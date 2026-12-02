@@ -21,7 +21,12 @@ export const NATIVE_WORKER_WARNING = "Native code runs with your user permission
 
 export function nativeWorkerConsentDetails(descriptor: NativeWorkerConsentDescriptor): string[] {
     const worker = descriptor.declaration;
-    const source = descriptor.source.kind === "nuget.org" ? descriptor.source.url : `Local feed: ${descriptor.source.path} (package SHA-512 ${descriptor.source.packageSha512})`;
+    const source =
+        descriptor.source.kind === "nuget.org"
+            ? descriptor.source.url
+            : descriptor.source.kind === "remote-feed"
+              ? `Custom feed: ${descriptor.source.url}`
+              : `Local feed: ${descriptor.source.path} (package SHA-512 ${descriptor.source.packageSha512})`;
     return [
         `Tool: ${descriptor.toolName} (${descriptor.toolId}) ${descriptor.toolVersion}`,
         `Worker: ${descriptor.workerId}`,

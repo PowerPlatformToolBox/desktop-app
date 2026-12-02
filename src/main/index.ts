@@ -230,6 +230,19 @@ class ToolBoxApp {
                 discovery: new DotNetDiscoveryManager(),
                 preparationRoot: path.join(app.getPath("userData"), "native-workers"),
                 agentForUrl: (url) => this.proxyManager.getAgentForUrl(url),
+                feedAuth: async (feedUrl): Promise<Record<string, string> | null> => {
+                    const feed = this.settingsManager.getNuGetFeeds().find((candidate) => candidate.url === feedUrl);
+                    if (!feed) return null;
+                    if (!feed.auth) return {};
+                    if (feed.auth.type === "entra") {
+                        // Worker preparation runs during an interactive launch (after the consent dialog), so a browser sign-in is acceptable.
+                        const token = await this.authManager.acquireNuGetFeedToken(feed.id, feed.auth, { interactive: true });
+                        return { Authorization: `Bearer ${token}` };
+                    }
+                    const password = this.settingsManager.decryptNuGetFeedPassword(feed);
+                    if (!password) return {};
+                    return { Authorization: `Basic ${Buffer.from(`${feed.auth.username ?? ""}:${password}`).toString("base64")}` };
+                },
                 resolve: (sender, workerId) => {
                     const instanceId = this.toolWindowManager?.getInstanceIdByWebContents(sender.id);
                     if (!instanceId || sender === this.mainWindow?.webContents || this.toolWindowManager?.getToolViews().get(instanceId)?.webContents !== sender) return null;

@@ -19,7 +19,7 @@ import { EVENT_CHANNELS } from "../../common/ipc/channels";
 import { logError, logInfo, logWarn } from "../../common/logger";
 import { Connection, MarketplaceSourceAuth } from "../../common/types";
 import { DATAVERSE_API_VERSION } from "../constants";
-import { AZURE_STORAGE_SCOPE, marketplaceSignInRequiredError } from "../utils/marketplaceAuth";
+import { AZURE_DEVOPS_SCOPE, AZURE_STORAGE_SCOPE, marketplaceSignInRequiredError } from "../utils/marketplaceAuth";
 import { BrowserManager } from "./browserManager";
 import { EncryptionManager } from "./encryptionManager";
 import type { ProxyManager } from "./proxyManager";
@@ -1237,9 +1237,20 @@ export class AuthManager {
      * An optional `tenantId` (e.g. parsed from a WWW-Authenticate challenge) overrides the configured tenant.
      */
     async acquireMarketplaceToken(sourceId: string, auth: MarketplaceSourceAuth, options: { interactive: boolean; tenantId?: string }): Promise<string> {
+        return this.acquireScopedEntraToken(`marketplace:${sourceId}`, auth, [AZURE_STORAGE_SCOPE], options);
+    }
+
+    /**
+     * Acquire a Microsoft Entra token for a registered NuGet feed (Azure DevOps Artifacts scope).
+     * Same silent-first behavior as marketplace tokens; interactive sign-in is allowed at worker launch.
+     */
+    async acquireNuGetFeedToken(feedId: string, auth: { clientId: string; tenantId?: string }, options: { interactive: boolean }): Promise<string> {
+        return this.acquireScopedEntraToken(`nuget-feed:${feedId}`, auth, [AZURE_DEVOPS_SCOPE], options);
+    }
+
+    private async acquireScopedEntraToken(cacheKey: string, auth: { clientId: string; tenantId?: string }, scopes: string[], options: { interactive: boolean; tenantId?: string }): Promise<string> {
         const tenantId = options.tenantId || auth.tenantId || "organizations";
-        const msalApp = this.getMsalApp(`marketplace:${sourceId}:${auth.clientId}:${tenantId}`, auth.clientId, tenantId, true);
-        const scopes = [AZURE_STORAGE_SCOPE];
+        const msalApp = this.getMsalApp(`${cacheKey}:${auth.clientId}:${tenantId}`, auth.clientId, tenantId, true);
 
         const accounts = await msalApp.getTokenCache().getAllAccounts();
         const account = accounts[0];
@@ -1249,7 +1260,7 @@ export class AuthManager {
                 return response.accessToken;
             } catch {
                 if (!options.interactive) throw marketplaceSignInRequiredError();
-                logInfo(`[AuthManager] Silent marketplace token acquisition failed for source ${sourceId}; starting interactive login`);
+                logInfo(`[AuthManager] Silent token acquisition failed for ${cacheKey}; starting interactive login`);
             }
         } else if (!options.interactive) {
             throw marketplaceSignInRequiredError();
@@ -1258,8 +1269,8 @@ export class AuthManager {
         const port = await this.findAvailablePort();
         const redirectUri = `http://localhost:${port}`;
         const authCodeUrl = await msalApp.getAuthCodeUrl({ scopes, redirectUri });
-        // The default system browser is used; marketplace sources have no browser profile settings
-        const browserContext = { id: `marketplace:${sourceId}`, name: sourceId, url: "", environment: "Production", authenticationType: "external", createdAt: "" } as Connection;
+        // The default system browser is used; these sign-ins have no browser profile settings
+        const browserContext = { id: cacheKey, name: cacheKey, url: "", environment: "Production", authenticationType: "external", createdAt: "" } as Connection;
         const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, scopes, redirectUri, msalApp);
         return authResult.accessToken;
     }

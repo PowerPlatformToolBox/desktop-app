@@ -3,7 +3,11 @@ import type { NormalizedWorkerDeclaration } from "./tool";
 
 export const DOTNET_NUGET_ORG_SOURCE = "https://api.nuget.org/v3/index.json" as const;
 
-export type DotNetPackageSource = { kind: "nuget.org"; url: typeof DOTNET_NUGET_ORG_SOURCE } | { kind: "local-feed"; path: string; packageSha512: string };
+export type DotNetPackageSource =
+    | { kind: "nuget.org"; url: typeof DOTNET_NUGET_ORG_SOURCE }
+    | { kind: "local-feed"; path: string; packageSha512: string }
+    /** A custom NuGet v3 feed declared by the worker (`declaration.source`); must be registered in settings. */
+    | { kind: "remote-feed"; url: string };
 
 export interface DotNetToolIdentity {
     toolId: string;
@@ -35,4 +39,4 @@ export interface DotNetPreparedTool {
 }
 
 export type DotNetToolPreparationErrorCode =
-    "CANCELLED" | "APPROVAL_DENIED" | "INVALID_REQUEST" | "PACKAGE_NOT_FOUND" | "DOWNLOAD_FAILED" | "PACKAGE_HASH_MISMATCH" | "PACKAGE_INVALID" | "WORKSPACE_INVALID";
+    "CANCELLED" | "APPROVAL_DENIED" | "INVALID_REQUEST" | "PACKAGE_NOT_FOUND" | "DOWNLOAD_FAILED" | "PACKAGE_HASH_MISMATCH" | "PACKAGE_INVALID" | "WORKSPACE_INVALID" | "FEED_NOT_REGISTERED";

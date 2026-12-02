@@ -121,6 +121,8 @@ export interface WorkerDeclaration {
     command: string;
     dotnet: { targetFramework: WorkerTargetFramework; minimumRuntimeVersion: string; rollForward?: WorkerRollForward };
     platforms: WorkerPlatform[];
+    /** Optional NuGet v3 service index URL of a custom package feed; omitted for nuget.org. */
+    source?: string;
 }
 export interface NormalizedWorkerDeclaration extends WorkerDeclaration {
     dotnet: WorkerDeclaration["dotnet"] & { rollForward: WorkerRollForward };
@@ -148,6 +150,22 @@ function rejectUnknownKeys(value: Record<string, unknown>, allowed: string[], fi
     }
 }
 
+const NUGET_ORG_SOURCE_URL = "https://api.nuget.org/v3/index.json";
+
+/**
+ * A worker package source must be a canonical HTTPS NuGet v3 service index URL. The exact string is
+ * bound into consent and preparation identities, so URL normalization must not change it.
+ */
+function isValidWorkerSourceUrl(value: unknown): value is string {
+    if (typeof value !== "string" || !value || value.length > 400) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash && url.pathname.toLowerCase().endsWith("/index.json") && url.href === value;
+    } catch {
+        return false;
+    }
+}
+
 export function validateWorkers(value: unknown): { workers?: Record<string, NormalizedWorkerDeclaration>; errors: string[] } {
     const errors: string[] = [];
     if (!isRecord(value) || Object.keys(value).length === 0) return { errors: ["workers must be a non-empty object keyed by declaration ID"] };
@@ -161,8 +179,11 @@ export function validateWorkers(value: unknown): { workers?: Record<string, Norm
             errors.push(`${field} must be an object`);
             continue;
         }
-        rejectUnknownKeys(declaration, ["kind", "packageId", "packageVersion", "command", "dotnet", "platforms"], field, errors);
+        rejectUnknownKeys(declaration, ["kind", "packageId", "packageVersion", "command", "dotnet", "platforms", "source"], field, errors);
         if (declaration.kind !== "dotnet-tool") errors.push(`${field}.kind must be dotnet-tool`);
+        if (Object.prototype.hasOwnProperty.call(declaration, "source") && !isValidWorkerSourceUrl(declaration.source)) {
+            errors.push(`${field}.source must be a canonical HTTPS NuGet v3 service index URL ending in /index.json`);
+        }
         if (!matchesEntireString(declaration.packageId, /^[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*$/) || declaration.packageId.length > 100) {
             errors.push(`${field}.packageId must be a NuGet package ID`);
         }
@@ -206,6 +227,8 @@ export function validateWorkers(value: unknown): { workers?: Record<string, Norm
                 command: worker.command,
                 dotnet: { targetFramework: worker.dotnet.targetFramework, minimumRuntimeVersion: worker.dotnet.minimumRuntimeVersion, rollForward: worker.dotnet.rollForward ?? "Major" },
                 platforms: [...worker.platforms].sort(),
+                // Declaring the public feed explicitly is equivalent to omitting it.
+                ...(worker.source && worker.source !== NUGET_ORG_SOURCE_URL ? { source: worker.source } : {}),
             };
         }
     }
