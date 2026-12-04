@@ -17,8 +17,9 @@ import * as https from "https";
 import * as path from "path";
 import { EVENT_CHANNELS } from "../../common/ipc/channels";
 import { logError, logInfo, logWarn } from "../../common/logger";
-import { Connection } from "../../common/types";
+import { Connection, MarketplaceSourceAuth } from "../../common/types";
 import { DATAVERSE_API_VERSION } from "../constants";
+import { AZURE_DEVOPS_SCOPE, AZURE_STORAGE_SCOPE, marketplaceSignInRequiredError } from "../utils/marketplaceAuth";
 import { BrowserManager } from "./browserManager";
 import { EncryptionManager } from "./encryptionManager";
 import type { ProxyManager } from "./proxyManager";
@@ -1226,6 +1227,52 @@ export class AuthManager {
         const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, request.scopes, redirectUri, msalApp);
         const account = authResult.msalAccountId ? await msalApp.getTokenCache().getAccountByHomeId(authResult.msalAccountId) : null;
         return { accessToken: authResult.accessToken, expiresOn: authResult.expiresOn, username: account?.username };
+    }
+
+    /**
+     * Acquire a Microsoft Entra token for an authenticated private marketplace source (Azure Storage scope).
+     * Silent acquisition is attempted first using the persisted account for the source. When it fails and
+     * `interactive` is false (background registry/catalog fetches), a sign-in-required error is thrown so the
+     * UI can offer an explicit Sign in action; interactive sign-in uses the system browser.
+     * An optional `tenantId` (e.g. parsed from a WWW-Authenticate challenge) overrides the configured tenant.
+     */
+    async acquireMarketplaceToken(sourceId: string, auth: MarketplaceSourceAuth, options: { interactive: boolean; tenantId?: string }): Promise<string> {
+        return this.acquireScopedEntraToken(`marketplace:${sourceId}`, auth, [AZURE_STORAGE_SCOPE], options);
+    }
+
+    /**
+     * Acquire a Microsoft Entra token for a registered NuGet feed (Azure DevOps Artifacts scope).
+     * Same silent-first behavior as marketplace tokens; interactive sign-in is allowed at worker launch.
+     */
+    async acquireNuGetFeedToken(feedId: string, auth: { clientId: string; tenantId?: string }, options: { interactive: boolean }): Promise<string> {
+        return this.acquireScopedEntraToken(`nuget-feed:${feedId}`, auth, [AZURE_DEVOPS_SCOPE], options);
+    }
+
+    private async acquireScopedEntraToken(cacheKey: string, auth: { clientId: string; tenantId?: string }, scopes: string[], options: { interactive: boolean; tenantId?: string }): Promise<string> {
+        const tenantId = options.tenantId || auth.tenantId || "organizations";
+        const msalApp = this.getMsalApp(`${cacheKey}:${auth.clientId}:${tenantId}`, auth.clientId, tenantId, true);
+
+        const accounts = await msalApp.getTokenCache().getAllAccounts();
+        const account = accounts[0];
+        if (account) {
+            try {
+                const response = await msalApp.acquireTokenSilent({ account, scopes });
+                return response.accessToken;
+            } catch {
+                if (!options.interactive) throw marketplaceSignInRequiredError();
+                logInfo(`[AuthManager] Silent token acquisition failed for ${cacheKey}; starting interactive login`);
+            }
+        } else if (!options.interactive) {
+            throw marketplaceSignInRequiredError();
+        }
+
+        const port = await this.findAvailablePort();
+        const redirectUri = `http://localhost:${port}`;
+        const authCodeUrl = await msalApp.getAuthCodeUrl({ scopes, redirectUri });
+        // The default system browser is used; these sign-ins have no browser profile settings
+        const browserContext = { id: cacheKey, name: cacheKey, url: "", environment: "Production", authenticationType: "external", createdAt: "" } as Connection;
+        const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, scopes, redirectUri, msalApp);
+        return authResult.accessToken;
     }
 
     /**

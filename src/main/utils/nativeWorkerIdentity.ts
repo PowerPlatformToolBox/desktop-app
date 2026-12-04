@@ -52,6 +52,8 @@ export function resolveNativeWorkerIdentity(
     }
     if (!declaration) return null;
     const localFeedPath = tool.localPath ? resolveDotNetLocalFeedPath(environment, isPackaged, isDeveloperBuild) : null;
-    const source: DotNetPackageSource = resolveDotNetPackageSource(localFeedPath, declaration, isPackaged, isDeveloperBuild);
+    // The developer-build local feed overrides everything; otherwise a declared custom feed wins over nuget.org.
+    const source: DotNetPackageSource =
+        localFeedPath === null && declaration.source ? { kind: "remote-feed", url: declaration.source } : resolveDotNetPackageSource(localFeedPath, declaration, isPackaged, isDeveloperBuild);
     return { toolId: loaded.toolId, toolName: loaded.toolName, toolVersion: loaded.toolVersion, declaration, source };
 }

@@ -365,3 +365,61 @@ describe("DotNet package metadata helpers", () => {
         expect(Date.now() - started).toBeLessThan(500);
     });
 });
+
+describe("DotNetToolManager custom remote feeds", () => {
+    const feedUrl = "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json";
+    const flatContainer = "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/flat2/";
+    const serviceIndex = Buffer.from(JSON.stringify({ version: "3.0.0", resources: [{ "@id": flatContainer, "@type": "PackageBaseAddress/3.0.0" }] }));
+    const authHeaders = { Authorization: "Bearer feed-token" };
+    let root: string;
+    let input: DotNetToolPreparationRequest;
+    let packageBytes: Buffer;
+    let download: jest.Mock<Promise<Buffer>, [string, AbortSignal, Record<string, string>?]>;
+    let dependencies: DotNetToolPreparationDependencies;
+
+    beforeEach(async () => {
+        root = join(await fs.realpath(await fs.mkdtemp(join(tmpdir(), "pptb-dotnet-feed-"))), "native-workers");
+        input = request();
+        input.declaration.source = feedUrl;
+        input.source = { kind: "remote-feed", url: feedUrl };
+        packageBytes = buildToolPackage(packageFixture());
+        download = jest.fn(async (url: string, _signal: AbortSignal, _headers?: Record<string, string>) => (url === feedUrl ? serviceIndex : packageBytes));
+        dependencies = {
+            approve: jest.fn(async () => true),
+            download,
+            feedAuth: jest.fn(async () => authHeaders),
+        };
+    });
+
+    afterEach(async () => {
+        await fs.rm(dirname(root), { recursive: true, force: true });
+    });
+
+    test("resolves the flat container from the service index and downloads with feed credentials", async () => {
+        const prepared = await new DotNetToolManager(root, dependencies).prepare(input);
+        expect(dependencies.feedAuth).toHaveBeenCalledWith(feedUrl);
+        expect(download).toHaveBeenNthCalledWith(1, feedUrl, expect.any(AbortSignal), authHeaders);
+        expect(download).toHaveBeenNthCalledWith(2, `${flatContainer}contoso.worker/1.2.0/contoso.worker.1.2.0.nupkg`, expect.any(AbortSignal), authHeaders);
+        const feedHash = createHash("sha256").update(feedUrl).digest("hex").slice(0, 16);
+        expect(prepared.workspace).toBe(join(root, "contoso.worker", `1.2.0-feed-${feedHash}`));
+        expect(prepared.packageSha512).toBe(sha512(packageBytes));
+    });
+
+    test("fails with FEED_NOT_REGISTERED when the feed is not configured", async () => {
+        dependencies.feedAuth = jest.fn(async () => null);
+        await expect(new DotNetToolManager(root, dependencies).prepare(input)).rejects.toMatchObject({ code: "FEED_NOT_REGISTERED" });
+        delete dependencies.feedAuth;
+        await expect(new DotNetToolManager(root, dependencies).prepare(input)).rejects.toMatchObject({ code: "FEED_NOT_REGISTERED" });
+        expect(download).not.toHaveBeenCalled();
+    });
+
+    test("rejects a source URL that does not match the declaration", async () => {
+        input.source = { kind: "remote-feed", url: "https://pkgs.dev.azure.com/other/_packaging/tools/nuget/v3/index.json" };
+        await expect(new DotNetToolManager(root, dependencies).prepare(input)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    });
+
+    test("fails the download when the service index exposes no package base address", async () => {
+        download.mockImplementation(async () => Buffer.from(JSON.stringify({ resources: [{ "@id": "https://x.example/", "@type": "SearchQueryService" }] })));
+        await expect(new DotNetToolManager(root, dependencies).prepare(input)).rejects.toMatchObject({ code: "DOWNLOAD_FAILED" });
+    });
+});

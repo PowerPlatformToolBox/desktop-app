@@ -234,6 +234,11 @@ The fields mean:
 - `platforms`: required aliases `all`, `windows-x64`, `windows-arm64`,
   `macos-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`. `all` must be alone.
   It means the versioned PPTB support matrix, not every possible .NET target.
+- `source` (optional): canonical HTTPS NuGet v3 service index URL (ending in
+  `/index.json`) of a custom package feed, e.g. a private Azure DevOps Artifacts
+  feed. Omit it for nuget.org. See
+  [Private NuGet feeds](#private-nuget-feeds) for the user-side registration
+  the feed requires.
 
 See [declaration and runtime policy details](DOTNET_WORKERS_ENGINEERING.md#declaration-and-discovery-pr1-pr2) for
 validation limits and precise roll-forward semantics.
@@ -297,6 +302,37 @@ are logged for diagnostics):
 | `PACKAGE_INVALID`       | Unsafe archive or the package does not match the declaration          |
 | `PACKAGE_HASH_MISMATCH` | Local-feed bytes changed after approval                               |
 | `WORKSPACE_INVALID`     | The cache directory could not be written                              |
+| `FEED_NOT_REGISTERED`   | The worker declares a custom feed that is not registered in Settings  |
+
+### Private NuGet Feeds
+
+A worker may declare `source` with the NuGet v3 service index URL of a custom
+feed (for example `https://pkgs.dev.azure.com/<org>/_packaging/<feed>/nuget/v3/index.json`).
+Custom feeds are gated by user configuration: the exact URL must be registered
+under **Settings → NuGet Package Feeds** before preparation succeeds; otherwise
+startup fails with `FEED_NOT_REGISTERED`. The consent dialog shows the custom
+feed URL, and the consent fingerprint and preparation cache are keyed by it, so
+equal package versions from different feeds never collide.
+
+Registered feeds support three access modes:
+
+- **No authentication** — a reachable public/internal v3 feed.
+- **Microsoft Entra ID** — for Azure DevOps Artifacts feeds. The admin provides a
+  public client app registration (redirect URI `http://localhost`) with the
+  delegated **Azure DevOps → user_impersonation** permission; the signed-in user
+  needs feed Reader access. Tokens are acquired silently from a persisted,
+  encrypted account cache; when interaction is needed, the system browser opens
+  during worker launch (right after the consent dialog).
+- **Username + token (Basic)** — a personal access token or password for hosts
+  such as GitHub Packages, Artifactory, Nexus, ProGet, GitLab or MyGet. The
+  secret is stored encrypted with the OS keychain/DPAPI (`safeStorage`) and sent
+  only as `Authorization: Basic` over HTTPS.
+
+For custom feeds PPTB first fetches the feed's service index to resolve its
+`PackageBaseAddress/3.0.0` resource, then downloads the exact `.nupkg` from the
+flat container. Credentials are only ever sent to the feed's own host and never
+follow cross-host redirects. All other package rules (exact version, .NET tool
+layout, extraction limits) are identical to nuget.org packages.
 
 ## Protocol And Reverse Calls
 

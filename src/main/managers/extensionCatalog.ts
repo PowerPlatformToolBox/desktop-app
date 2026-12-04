@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { lt, valid } from "semver";
 import type { ExtensionCatalog, ExtensionCatalogEntry, MarketplaceSource } from "../../common/types";
+import { buildMarketplaceAuthHeaders, canSendMarketplaceToken, MarketplaceTokenProvider, parseBearerChallengeTenantId } from "../utils/marketplaceAuth";
 
 export const PUBLIC_EXTENSION_SOURCE_ID = "builtin-pptb";
 
@@ -22,6 +23,7 @@ export class ExtensionCatalogManager {
         private readonly sources: () => MarketplaceSource[],
         private readonly request: typeof fetch,
         private readonly publicCatalog?: PublicCatalogConfig,
+        private readonly marketplaceToken?: MarketplaceTokenProvider,
     ) {}
 
     private async fetchPublic(): Promise<CatalogPackage[]> {
@@ -82,11 +84,7 @@ export class ExtensionCatalogManager {
             )
                 throw new Error("Invalid public extension tarball URL");
             const currentVersion = this.publicCatalog!.appVersion;
-            const compatibilityError = !valid(currentVersion)
-                ? `Cannot determine compatibility with app version ${currentVersion}`
-                : lt(currentVersion, row.min_app_version)
-                  ? `Requires desktop app ${row.min_app_version} or newer`
-                  : undefined;
+            const compatibilityError = this.getCompatibilityError(row.min_app_version, currentVersion);
             let readmeUrl: string | undefined;
             if (typeof row.readme_url === "string") {
                 const url = new URL(row.readme_url);
@@ -113,18 +111,50 @@ export class ExtensionCatalogManager {
         });
     }
 
-    async readUrl(url: string, limit: number): Promise<Buffer> {
+    private getCompatibilityError(minAppVersion: string, appVersion: string | undefined): string | undefined {
+        // Without a known app version (e.g. public catalog not configured), compatibility cannot be gated.
+        if (appVersion === undefined) return undefined;
+        if (!valid(appVersion)) return `Cannot determine compatibility with app version ${appVersion}`;
+        return lt(appVersion, minAppVersion) ? `Requires desktop app ${minAppVersion} or newer` : undefined;
+    }
+
+    /** Bearer headers for an Entra-authenticated source, only for HTTPS requests to the source's own host. */
+    private async getMarketplaceAuthHeaders(url: string, source: MarketplaceSource | undefined, tenantId?: string): Promise<Record<string, string> | undefined> {
+        if (!source?.auth || !this.marketplaceToken || !canSendMarketplaceToken(url, source)) return undefined;
+        const token = await this.marketplaceToken(source, { interactive: false, tenantId });
+        return buildMarketplaceAuthHeaders(token);
+    }
+
+    async readUrl(url: string, limit: number, source?: MarketplaceSource): Promise<Buffer> {
         let current = new URL(url);
-        for (let redirects = 0; redirects < 5; redirects++) {
+        let tenantOverride: string | undefined;
+        let challengeAnswered = false;
+        let redirects = 0;
+        while (redirects < 5) {
             if (current.protocol !== "https:" || current.username || current.password) throw new Error("Extension URLs must use HTTPS and cannot contain credentials");
-            const response = await this.request(current.href, { redirect: "manual", signal: AbortSignal.timeout(30000) });
+            const headers = await this.getMarketplaceAuthHeaders(current.href, source, tenantOverride);
+            const response = await this.request(current.href, { redirect: "manual", signal: AbortSignal.timeout(30000), ...(headers ? { headers } : {}) });
             if ([301, 302, 303, 307, 308].includes(response.status)) {
                 const location = response.headers.get("location");
                 if (!location) throw new Error("Extension download redirect is missing a location");
                 current = new URL(location, current);
+                redirects++;
                 continue;
             }
-            if (!response.ok) throw new Error(`Extension request failed (HTTP ${response.status})`);
+            if (response.status === 401 && headers && !challengeAnswered) {
+                // Answer a bearer challenge naming a different tenant once with a token for that tenant.
+                const challengeTenant = parseBearerChallengeTenantId(response.headers.get("www-authenticate") ?? undefined);
+                if (challengeTenant && challengeTenant !== source?.auth?.tenantId) {
+                    challengeAnswered = true;
+                    tenantOverride = challengeTenant;
+                    continue;
+                }
+            }
+            if (!response.ok) {
+                if (headers && response.status === 403) throw new Error("Access denied (HTTP 403). The signed-in account needs read access to the storage (e.g. the Storage Blob Data Reader role).");
+                if (headers && response.status === 401) throw new Error("Authentication was not accepted (HTTP 401). Verify the app registration, tenant and account access, then sign in again.");
+                throw new Error(`Extension request failed (HTTP ${response.status})`);
+            }
             if (!response.body) throw new Error("Extension response has no body");
             const reader = response.body.getReader();
             const chunks: Buffer[] = [];
@@ -164,7 +194,7 @@ export class ExtensionCatalogManager {
             try {
                 if (source.id === PUBLIC_EXTENSION_SOURCE_ID) throw new Error("Source ID conflicts with the public marketplace");
                 const sourceEntries: CatalogPackage[] = [];
-                const data: unknown = JSON.parse((await this.readUrl(source.url, 2 * 1024 * 1024)).toString("utf8"));
+                const data: unknown = JSON.parse((await this.readUrl(source.url, 2 * 1024 * 1024, source)).toString("utf8"));
                 if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Catalog must be an object");
                 const extensions = (data as Record<string, unknown>).extensions;
                 if (extensions === undefined) continue;
@@ -188,6 +218,9 @@ export class ExtensionCatalogManager {
                     )
                         throw new Error("Invalid or duplicate extension entry");
                     seen.add(row.id);
+                    // Mirror the tools registry: entries with other lifecycle statuses (e.g. "archived") are not listed.
+                    if (row.status !== undefined && row.status !== "active" && row.status !== "deprecated") continue;
+                    if (row.minAppVersion !== undefined && (typeof row.minAppVersion !== "string" || !valid(row.minAppVersion))) throw new Error("Invalid extension minimum app version");
                     const downloadUrl = new URL(row.downloadUrl, source.url);
                     if (downloadUrl.protocol !== "https:" || downloadUrl.username || downloadUrl.password) throw new Error("Package URL must use HTTPS");
                     if (row.checksum !== undefined && (typeof row.checksum !== "string" || !/^[a-fA-F0-9]{64}$/.test(row.checksum))) throw new Error("Invalid SHA-256 checksum");
@@ -204,6 +237,9 @@ export class ExtensionCatalogManager {
                         downloadUrl: downloadUrl.href,
                         checksum: typeof row.checksum === "string" ? row.checksum : undefined,
                         readmeUrl: typeof row.readmeUrl === "string" && row.readmeUrl.startsWith("https://") ? row.readmeUrl : undefined,
+                        status: row.status === "deprecated" ? "deprecated" : "active",
+                        minAppVersion: typeof row.minAppVersion === "string" ? row.minAppVersion : undefined,
+                        compatibilityError: typeof row.minAppVersion === "string" ? this.getCompatibilityError(row.minAppVersion, this.publicCatalog?.appVersion) : undefined,
                     });
                 }
                 entries.push(...sourceEntries);
@@ -228,7 +264,8 @@ export class ExtensionCatalogManager {
     }
 
     async download(entry: CatalogPackage): Promise<Buffer> {
-        const data = await this.readUrl(entry.downloadUrl, 100 * 1024 * 1024);
+        const source = this.sources().find((candidate) => candidate.id === entry.sourceId);
+        const data = await this.readUrl(entry.downloadUrl, 100 * 1024 * 1024, source);
         if (entry.checksum && createHash("sha256").update(data).digest("hex") !== entry.checksum.toLowerCase()) {
             throw new Error("Extension package checksum does not match the catalog");
         }

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { mapSupabaseToolRow, ToolRegistryManager } from "../../../../src/main/managers/toolRegistryManager";
+import { marketplaceSignInRequiredError } from "../../../../src/main/utils/marketplaceAuth";
 import { ToolManager } from "../../../../src/main/managers/toolsManager";
 import { InstallIdManager } from "../../../../src/main/managers/installIdManager";
 import { SettingsManager } from "../../../../src/main/managers/settingsManager";
@@ -364,11 +365,44 @@ describe("ToolRegistryManager Supabase rollout and install", () => {
         await appManager.updateTool("catalog-tool");
         expect(installTool).toHaveBeenCalledWith("catalog-tool");
     });
+
+    it("installs npm-published archives that wrap the tool in a package folder", async () => {
+        const extractedPath = path.join(toolsDirectory, "extracted-npm");
+        fs.mkdirSync(path.join(extractedPath, "package", "dist"), { recursive: true });
+        fs.writeFileSync(path.join(extractedPath, "package", "package.json"), JSON.stringify({ name: "@contoso/catalog-tool", version: "2.3.0" }));
+        fs.writeFileSync(path.join(extractedPath, "package", "dist", "index.html"), "<html></html>");
+
+        const release = mapSupabaseToolRow(catalogRow);
+        const manager = new ToolRegistryManager(toolsDirectory, "https://supabase.example", "anon-key");
+        jest.spyOn(manager, "fetchRegistry").mockResolvedValue([release]);
+        jest.spyOn(manager, "downloadTool").mockImplementation(async (_tool, targetPath) => {
+            if (!targetPath) throw new Error("Expected staged download destination");
+            fs.cpSync(extractedPath, targetPath, { recursive: true });
+            return targetPath;
+        });
+        jest.spyOn(manager, "trackToolDownload").mockResolvedValue();
+
+        const manifest = await manager.installTool("catalog-tool");
+
+        expect(manifest.version).toBe("2.3.0");
+        expect(fs.existsSync(path.join(manifest.installPath, "package.json"))).toBe(true);
+        expect(fs.existsSync(path.join(manifest.installPath, "dist", "index.html"))).toBe(true);
+        expect(fs.existsSync(path.join(manifest.installPath, "package"))).toBe(false);
+    });
 });
 
 describe("ToolRegistryManager marketplace source failures", () => {
     const builtinSource = { id: "builtin", type: "builtin" as const, label: "PPTB Marketplace", url: "", enabled: true };
     const privateSource = { id: "private-1", type: "private" as const, label: "Contoso Marketplace", url: "https://marketplace.contoso.internal/registry.json", enabled: true };
+    const authSource = {
+        id: "private-auth",
+        type: "private" as const,
+        label: "Secure Marketplace",
+        url: "https://contoso.blob.core.windows.net/tools/registry.json",
+        enabled: true,
+        auth: { type: "entra" as const, clientId: "client-1" },
+    };
+    const secureRegistryJson = JSON.stringify({ tools: [{ id: "secure-tool", name: "Secure Tool", version: "1.0.0", description: "Private", downloadUrl: "secure-tool.tgz" }] });
     let toolsDirectory: string;
 
     const createManager = (sources: Array<typeof builtinSource | typeof privateSource>, azureBlobBaseUrl = "") => {
@@ -431,6 +465,105 @@ describe("ToolRegistryManager marketplace source failures", () => {
         const telemetry = JSON.stringify(captureException.mock.calls[0]);
         expect(telemetry).toContain("private-source");
         expect(telemetry).not.toContain("contoso");
+    });
+
+    it("maps standard registry.json fields from a private source without analytics fields", async () => {
+        const manager = createManager([privateSource]);
+        jest.spyOn(manager as any, "fetchRegistryJsonText").mockResolvedValue(
+            JSON.stringify({
+                tools: [
+                    {
+                        id: "private-tool",
+                        name: "Private Tool",
+                        description: "A tool from a private marketplace",
+                        authors: ["Contoso Tools Team"],
+                        version: "1.2.0",
+                        downloadUrl: "https://marketplace.contoso.internal/packages/private-tool-1.2.0.tar.gz",
+                        icon: "https://marketplace.contoso.internal/packages/private-tool/icon.svg",
+                        readme: "https://marketplace.contoso.internal/packages/private-tool/README.md",
+                        tags: ["dataverse", "example"],
+                        minAPI: "1.0.12",
+                        repository: "https://github.com/contoso/private-tool",
+                        homepage: "https://contoso.internal/private-tool",
+                        license: "MIT",
+                        maturity: "verified",
+                        status: "active",
+                        downloads: 42,
+                        rating: 4.5,
+                        mau: 10,
+                    },
+                ],
+            }),
+        );
+
+        const [tool] = await manager.fetchRegistry();
+
+        expect(tool).toMatchObject({
+            id: "private-tool",
+            readmeUrl: "https://marketplace.contoso.internal/packages/private-tool/README.md",
+            icon: "https://marketplace.contoso.internal/packages/private-tool/icon.svg",
+            categories: ["dataverse", "example"],
+            minAPI: "1.0.12",
+            repository: "https://github.com/contoso/private-tool",
+            website: "https://contoso.internal/private-tool",
+            license: "MIT",
+            maturity: "verified",
+            marketplaceSourceId: "private-1",
+            marketplaceSourceType: "private",
+        });
+        expect(tool.downloads).toBeUndefined();
+        expect(tool.rating).toBeUndefined();
+        expect(tool.mau).toBeUndefined();
+        expect(tool.npmPackageName).toBeUndefined();
+    });
+
+    it("attaches an Entra bearer token when fetching an authenticated private source", async () => {
+        const manager = createManager([authSource]);
+        const provider = jest.fn().mockResolvedValue("token-1");
+        manager.setMarketplaceTokenProvider(provider);
+        const fetchText = jest.spyOn(manager as any, "fetchRegistryJsonText").mockResolvedValue(secureRegistryJson);
+
+        const tools = await manager.fetchRegistry();
+
+        expect(tools.map((tool) => tool.id)).toEqual(["secure-tool"]);
+        expect(provider).toHaveBeenCalledWith(expect.objectContaining({ id: "private-auth" }), { interactive: false });
+        expect(fetchText).toHaveBeenCalledWith(authSource.url, expect.objectContaining({ Authorization: "Bearer token-1", "x-ms-version": expect.any(String) }));
+    });
+
+    it("answers a 401 bearer challenge by retrying once with a token for the challenged tenant", async () => {
+        const manager = createManager([authSource]);
+        const provider = jest.fn().mockResolvedValueOnce("token-1").mockResolvedValueOnce("token-2");
+        manager.setMarketplaceTokenProvider(provider);
+        const challenge = Object.assign(new Error("Registry request failed (HTTP 401)"), {
+            statusCode: 401,
+            wwwAuthenticate: 'Bearer authorization_uri="https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/oauth2/authorize" resource_id="https://storage.azure.com"',
+        });
+        const fetchText = jest
+            .spyOn(manager as any, "fetchRegistryJsonText")
+            .mockRejectedValueOnce(challenge)
+            .mockResolvedValueOnce(secureRegistryJson);
+
+        const tools = await manager.fetchRegistry();
+
+        expect(tools.map((tool) => tool.id)).toEqual(["secure-tool"]);
+        expect(provider).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: "private-auth" }), { interactive: false, tenantId: "11111111-2222-3333-4444-555555555555" });
+        expect(fetchText).toHaveBeenLastCalledWith(authSource.url, expect.objectContaining({ Authorization: "Bearer token-2" }));
+    });
+
+    it("reports a sign-in-required issue without telemetry when silent authentication fails", async () => {
+        const sentryHelper = await import("../../../../src/common/sentryHelper");
+        const captureException = jest.spyOn(sentryHelper, "captureException").mockImplementation(() => undefined);
+        const manager = createManager([builtinSource, authSource]);
+        jest.spyOn(manager as any, "fetchRegistryFromSupabase").mockResolvedValue([{ id: "public-tool", name: "Public Tool", version: "1.0.0" }]);
+        manager.setMarketplaceTokenProvider(jest.fn().mockRejectedValue(marketplaceSignInRequiredError()));
+
+        const tools = await manager.fetchRegistry();
+
+        expect(tools.map((tool) => tool.id)).toEqual(["public-tool"]);
+        expect(manager.getRegistryIssues()).toEqual([
+            expect.objectContaining({ sourceId: "private-auth", severity: "error", requiresSignIn: true, message: expect.stringContaining("Sign-in required") }),
+        ]);
+        expect(captureException).not.toHaveBeenCalled();
     });
 
     it("throws when every enabled source fails", async () => {

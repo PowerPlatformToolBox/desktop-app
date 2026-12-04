@@ -187,6 +187,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
     // Registry-based tools (new primary method)
     fetchRegistryTools: (options?: { forceRefresh?: boolean }) => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_REGISTRY_TOOLS, options),
     getRegistryIssues: () => ipcRenderer.invoke(TOOL_CHANNELS.GET_REGISTRY_ISSUES),
+    signInMarketplaceSource: (sourceId: string) => ipcRenderer.invoke(TOOL_CHANNELS.SIGN_IN_MARKETPLACE_SOURCE, sourceId),
     fetchCommunityLinks: () => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_COMMUNITY_LINKS),
     fetchSponsors: () => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_SPONSORS),
     getKnownCapabilityTags: () => ipcRenderer.invoke(TOOL_CHANNELS.GET_KNOWN_CAPABILITY_TAGS),
