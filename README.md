@@ -147,7 +147,7 @@ Visit the [Releases page](https://github.com/PowerPlatformToolBox/desktop-app/re
 
 ### Building from Source
 
-To build the application for your platform:
+To build the application for your platform, use Node.js 22.12.0 or later and pnpm 10.18.3:
 
 ```bash
 # Install dependencies
