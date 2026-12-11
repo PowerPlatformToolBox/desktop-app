@@ -79,7 +79,7 @@
         "vite-plugin-electron-renderer": "^0.14.6"
     },
     "dependencies": {
-        "@azure/msal-node": "^5.6.0",
+        "@azure/msal-node": "^7.2.4",
         "@fluentui/svg-icons": "^1.1.312",
         "@fluentui/tokens": "^1.0.0-alpha.22",
         "@modelcontextprotocol/sdk": "^1.32.0",
