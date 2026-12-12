@@ -6917,6 +6917,24 @@ body.dark-theme .csp-warning ul {
     margin: 8px 0;
 }
 
+.context-menu-item.danger,
+.context-menu-item.danger:hover:not(.disabled) {
+    color: $notification-error;
+}
+
+.context-menu-item.danger:hover:not(.disabled) {
+    background: color.change($notification-error, $alpha: 0.08);
+}
+
+.dark-theme .context-menu-item.danger,
+.dark-theme .context-menu-item.danger:hover:not(.disabled) {
+    color: $notification-error-dark;
+}
+
+.dark-theme .context-menu-item.danger:hover:not(.disabled) {
+    background: color.change($notification-error-dark, $alpha: 0.14);
+}
+
 .context-menu-item span {
     flex: 1;
 }
