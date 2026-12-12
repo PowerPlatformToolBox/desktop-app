@@ -6,7 +6,7 @@ import { validateWorkers } from "../../../packages/validation/src/validate";
 import type { DotNetPreparedTool, DotNetToolPreparationRequest } from "../../common/types/dotnetTool";
 import { DOTNET_NUGET_ORG_SOURCE } from "../../common/types/dotnetTool";
 import { resolveDotNetLocalFeedPath, resolveDotNetPackageSource } from "../utils/dotnetLocalFeed";
-import { DOTNET_PACKAGE_LIMITS, dotNetNuGetPackageUrl, dotNetPackageSha512, downloadDotNetPackage, extractDotNetToolPackage } from "../utils/dotnetPackage";
+import { DOTNET_PACKAGE_LIMITS, dotNetNuGetPackageUrl, dotNetPackageSha512, dotNetPackageUrlFromServiceIndex, downloadDotNetPackage, extractDotNetToolPackage } from "../utils/dotnetPackage";
 import {
     dotNetHasControlCharacters,
     dotNetHash,
@@ -27,7 +27,12 @@ export interface DotNetToolPreparationDependencies {
     localFeedPath?(): string | null;
     isDeveloperBuild?: boolean;
     agentForUrl?(url: string): RequestOptions["agent"];
-    download?(url: string, signal: AbortSignal): Promise<Buffer>;
+    download?(url: string, signal: AbortSignal, headers?: Record<string, string>): Promise<Buffer>;
+    /**
+     * Request headers for a worker-declared custom feed. Returns null when the feed is not registered
+     * in settings (preparation fails with FEED_NOT_REGISTERED) and an empty object for unauthenticated feeds.
+     */
+    feedAuth?(feedUrl: string): Promise<Record<string, string> | null>;
 }
 
 export interface DotNetPreparationControl {
@@ -199,6 +204,11 @@ export class DotNetToolManager {
                 throw new Error("Invalid selection");
             if (request.source.kind === "nuget.org") {
                 if (Object.keys(request.source).sort().join(",") !== "kind,url" || request.source.url !== DOTNET_NUGET_ORG_SOURCE) throw new Error("Invalid package source");
+            } else if (request.source.kind === "remote-feed") {
+                // The feed URL must be exactly the one the (already canonicalized) declaration names.
+                if (Object.keys(request.source).sort().join(",") !== "kind,url" || typeof request.source.url !== "string" || request.source.url !== request.declaration.source) {
+                    throw new Error("Invalid remote feed source");
+                }
             } else if (request.source.kind === "local-feed") {
                 if (Object.keys(request.source).sort().join(",") !== "kind,packageSha512,path" || !/^[A-Za-z0-9+/]{86}==$/.test(request.source.packageSha512))
                     throw new Error("Invalid local package source");
@@ -217,7 +227,13 @@ export class DotNetToolManager {
 
     private workspace(request: DotNetToolPreparationRequest, packageId: string, packageVersion: string): string {
         // Local-feed packages can be rebuilt with the same version, so their cache is keyed by content.
-        const version = request.source.kind === "local-feed" ? `${packageVersion}-local-${dotNetHash(request.source.packageSha512).slice(0, 16)}` : packageVersion;
+        // Custom-feed packages are keyed by feed so equal versions from different feeds never collide.
+        const version =
+            request.source.kind === "local-feed"
+                ? `${packageVersion}-local-${dotNetHash(request.source.packageSha512).slice(0, 16)}`
+                : request.source.kind === "remote-feed"
+                  ? `${packageVersion}-feed-${dotNetHash(request.source.url).slice(0, 16)}`
+                  : packageVersion;
         return join(this.root, packageId, version);
     }
 
@@ -354,9 +370,40 @@ export class DotNetToolManager {
             if (!metadata.isFile() || metadata.size > DOTNET_PACKAGE_LIMITS.maxPackageBytes) throw dotNetPackageInvalid("Local package is not a file or is too large");
             return fs.readFile(file);
         }
+        if (request.source.kind === "remote-feed") {
+            return this.fetchFromRemoteFeed(request.source.url, packageId, packageVersion, signal);
+        }
         const url = dotNetNuGetPackageUrl(packageId, packageVersion);
         if (this.dependencies.download) return this.dependencies.download(url, signal);
         return downloadDotNetPackage(url, { agentForUrl: this.dependencies.agentForUrl, signal });
+    }
+
+    /** Download a package from a worker-declared custom feed, resolving its flat-container base from the service index. */
+    private async fetchFromRemoteFeed(feedUrl: string, packageId: string, packageVersion: string, signal: AbortSignal): Promise<Buffer> {
+        let headers: Record<string, string> | null;
+        try {
+            headers = this.dependencies.feedAuth ? await this.dependencies.feedAuth(feedUrl) : null;
+        } catch (error) {
+            if (signal.aborted || (error instanceof DotNetToolPreparationError && error.code === "CANCELLED")) throw new DotNetToolPreparationError("CANCELLED");
+            throw new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, `Feed authentication failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (headers === null) {
+            // Details are forwarded to telemetry; never include the private feed URL.
+            throw new DotNetToolPreparationError("FEED_NOT_REGISTERED", undefined, "The worker's package feed is not registered. Add it under Settings before launching this worker.");
+        }
+        const download = (url: string, maxBytes?: number): Promise<Buffer> =>
+            this.dependencies.download ? this.dependencies.download(url, signal, headers) : downloadDotNetPackage(url, { agentForUrl: this.dependencies.agentForUrl, signal, headers, maxBytes });
+        const serviceIndex = await download(feedUrl, 4 * 1024 * 1024);
+        const packageUrl = dotNetPackageUrlFromServiceIndex(serviceIndex.toString("utf8"), packageId, packageVersion);
+        try {
+            return await download(packageUrl);
+        } catch (error) {
+            // Keep the private feed/package URL out of error details (they reach telemetry).
+            if (error instanceof DotNetToolPreparationError && error.code === "PACKAGE_NOT_FOUND") {
+                throw new DotNetToolPreparationError("PACKAGE_NOT_FOUND", undefined, "The package was not found on the worker's declared feed");
+            }
+            throw error;
+        }
     }
 
     private async verifyNuspec(directory: string, packageId: string, packageVersion: string): Promise<void> {

@@ -40,6 +40,7 @@ import {
     isExternalConnectionId,
     LastUsedToolEntry,
     LastUsedToolUpdate,
+    MarketplaceSource,
     MetadataOperationOptions,
     ModalWindowMessagePayload,
     ModalWindowOptions,
@@ -229,6 +230,19 @@ class ToolBoxApp {
                 discovery: new DotNetDiscoveryManager(),
                 preparationRoot: path.join(app.getPath("userData"), "native-workers"),
                 agentForUrl: (url) => this.proxyManager.getAgentForUrl(url),
+                feedAuth: async (feedUrl): Promise<Record<string, string> | null> => {
+                    const feed = this.settingsManager.getNuGetFeeds().find((candidate) => candidate.url === feedUrl);
+                    if (!feed) return null;
+                    if (!feed.auth) return {};
+                    if (feed.auth.type === "entra") {
+                        // Worker preparation runs during an interactive launch (after the consent dialog), so a browser sign-in is acceptable.
+                        const token = await this.authManager.acquireNuGetFeedToken(feed.id, feed.auth, { interactive: true });
+                        return { Authorization: `Bearer ${token}` };
+                    }
+                    const password = this.settingsManager.decryptNuGetFeedPassword(feed);
+                    if (!password) return {};
+                    return { Authorization: `Basic ${Buffer.from(`${feed.auth.username ?? ""}:${password}`).toString("base64")}` };
+                },
                 resolve: (sender, workerId) => {
                     const instanceId = this.toolWindowManager?.getInstanceIdByWebContents(sender.id);
                     if (!instanceId || sender === this.mainWindow?.webContents || this.toolWindowManager?.getToolViews().get(instanceId)?.webContents !== sender) return null;
@@ -265,6 +279,11 @@ class ToolBoxApp {
             this.autoUpdateManager = new AutoUpdateManager();
             this.browserManager = new BrowserManager();
             this.authManager = new AuthManager(this.browserManager, this.proxyManager);
+            const marketplaceTokenProvider = async (source: MarketplaceSource, options: { interactive: boolean; tenantId?: string }): Promise<string> => {
+                if (!source.auth) throw new Error("This marketplace source does not use Microsoft Entra authentication.");
+                return this.authManager.acquireMarketplaceToken(source.id, source.auth, options);
+            };
+            this.toolManager.setMarketplaceTokenProvider(marketplaceTokenProvider);
             this.connectionProviderPromptManager = new ConnectionProviderPromptManager(() => this.modalWindowManager?.getVisibleModalWindow() ?? this.mainWindow, this.settingsManager);
             this.connectionProviderManager = new ConnectionProviderManager({
                 processFactory: createUtilityProcessProviderFactory(),
@@ -277,11 +296,16 @@ class ToolBoxApp {
             this.extensionManager = new ExtensionManager(
                 path.join(app.getPath("userData"), "extensions"),
                 this.connectionProviderManager,
-                new ExtensionCatalogManager(() => this.settingsManager.getMarketplaceSources(), this.proxyManager.createProxyAwareFetch(), {
-                    url: process.env.SUPABASE_URL || "",
-                    key: process.env.SUPABASE_ANON_KEY || "",
-                    appVersion: app.getVersion(),
-                }),
+                new ExtensionCatalogManager(
+                    () => this.settingsManager.getMarketplaceSources(),
+                    this.proxyManager.createProxyAwareFetch(),
+                    {
+                        url: process.env.SUPABASE_URL || "",
+                        key: process.env.SUPABASE_ANON_KEY || "",
+                        appVersion: app.getVersion(),
+                    },
+                    marketplaceTokenProvider,
+                ),
                 () => this.proxyManager.getProxyEnvironmentVariables(),
             );
             this.connectionsManager.setExternalConnectionSource(this.connectionProviderManager);
@@ -549,6 +573,7 @@ class ToolBoxApp {
         ipcMain.removeHandler(TOOL_CHANNELS.INSTALL_TOOL_FROM_REGISTRY);
         ipcMain.removeHandler(TOOL_CHANNELS.FETCH_REGISTRY_TOOLS);
         ipcMain.removeHandler(TOOL_CHANNELS.GET_REGISTRY_ISSUES);
+        ipcMain.removeHandler(TOOL_CHANNELS.SIGN_IN_MARKETPLACE_SOURCE);
         ipcMain.removeHandler(TOOL_CHANNELS.FETCH_COMMUNITY_LINKS);
         ipcMain.removeHandler(TOOL_CHANNELS.FETCH_SPONSORS);
         ipcMain.removeHandler(TOOL_CHANNELS.GET_KNOWN_CAPABILITY_TAGS);
@@ -1489,6 +1514,14 @@ class ToolBoxApp {
         // Failed or degraded marketplace sources from the last successful registry fetch
         ipcMain.handle(TOOL_CHANNELS.GET_REGISTRY_ISSUES, () => {
             return this.toolManager.getRegistryManager().getRegistryIssues();
+        });
+
+        // Interactive Microsoft Entra sign-in for an authenticated private marketplace source
+        ipcMain.handle(TOOL_CHANNELS.SIGN_IN_MARKETPLACE_SOURCE, async (event, sourceId: string) => {
+            if (event.sender !== this.mainWindow?.webContents) throw new Error("Marketplace sign-in is only available to the main window.");
+            const source = this.settingsManager.getMarketplaceSources().find((candidate) => candidate.id === sourceId);
+            if (!source?.auth) throw new Error("This marketplace source does not use Microsoft Entra authentication.");
+            await this.authManager.acquireMarketplaceToken(source.id, source.auth, { interactive: true });
         });
 
         // Fetch community resource links from Supabase (returns null on failure; renderer falls back to bundled data)

@@ -22,6 +22,8 @@ export interface WorkerBrokerDependencies {
     discovery: Pick<DotNetDiscoveryManager, "discover">;
     preparationRoot: string;
     agentForUrl?(url: string): RequestOptions["agent"];
+    /** Request headers for a worker-declared custom feed; null when the feed is not registered in settings. */
+    feedAuth?(feedUrl: string): Promise<Record<string, string> | null>;
     createPreparation?: (approve: (request: DotNetToolPreparationRequest) => Promise<boolean>) => Pick<DotNetToolManager, "prepare">;
     process?: Omit<WorkerProcessDependencies, "prepare">;
     cleanupTimeoutMs?: number;
@@ -205,6 +207,7 @@ export class WorkerBrokerManager {
             new DotNetToolManager(this.dependencies.preparationRoot, {
                 approve,
                 agentForUrl: this.dependencies.agentForUrl ? (url) => this.dependencies.agentForUrl?.(url) : undefined,
+                feedAuth: this.dependencies.feedAuth ? (feedUrl) => this.dependencies.feedAuth!(feedUrl) : undefined,
             });
         const prepared = await preparation.prepare(request, control);
         this.checkSource(launch);

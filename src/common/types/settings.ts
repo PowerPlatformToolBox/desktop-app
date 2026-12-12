@@ -104,6 +104,45 @@ export interface LastUsedToolUpdate {
     lastUsedAt?: string;
 }
 
+/**
+ * Credentials for a registered NuGet package feed.
+ * - "entra": Microsoft Entra ID sign-in (Azure DevOps Artifacts feeds); admin-provided public client app.
+ * - "basic": username + personal access token/password sent as HTTP Basic auth (GitHub Packages, Artifactory, Nexus, ProGet, GitLab, MyGet, ...).
+ */
+export type NuGetFeedAuth =
+    | { type: "entra"; clientId: string; tenantId?: string }
+    | {
+          type: "basic";
+          username?: string;
+          /** Transient plaintext secret from the settings UI; encrypted into `encryptedPassword` on save and never persisted. */
+          password?: string;
+          /** safeStorage-encrypted secret (base64). */
+          encryptedPassword?: string;
+      };
+
+/**
+ * A NuGet v3 feed registered by the user. Workers declaring a custom `source` can only be prepared
+ * when their feed URL exactly matches a registered feed.
+ */
+export interface NuGetFeed {
+    id: string;
+    /** NuGet v3 service index URL (ending in /index.json). */
+    url: string;
+    auth?: NuGetFeedAuth;
+}
+
+/**
+ * Microsoft Entra ID authentication configuration for a private marketplace source.
+ * Used to answer bearer challenges from storage that requires authentication (no SAS tokens).
+ */
+export interface MarketplaceSourceAuth {
+    type: "entra";
+    /** App registration (public client) with delegated Azure Storage user_impersonation permission. */
+    clientId: string;
+    /** Directory (tenant) ID. When omitted, the tenant is discovered from the WWW-Authenticate challenge or defaults to "organizations". */
+    tenantId?: string;
+}
+
 export interface MarketplaceSource {
     id: string;
     type: "builtin" | "private";
@@ -111,6 +150,8 @@ export interface MarketplaceSource {
     url: string;
     enabled: boolean;
     description?: string;
+    /** When set, requests to this source (and its downloads) answer authentication challenges with Entra bearer tokens. */
+    auth?: MarketplaceSourceAuth;
 }
 
 /**
@@ -123,6 +164,8 @@ export interface MarketplaceSourceIssue {
     sourceType: MarketplaceSource["type"];
     severity: "error" | "warning";
     message: string;
+    /** The source requires an interactive Microsoft Entra sign-in before it can be loaded. */
+    requiresSignIn?: boolean;
 }
 
 /**
@@ -189,6 +232,7 @@ export interface UserSettings {
     enablePreviewFeatures?: boolean; // Show preview/experimental features in the UI
     previewFeatures?: PreviewFeatureFlags; // Per-feature preview toggles keyed by preview feature ID
     marketplaceSources?: MarketplaceSource[]; // Marketplace sources configured for the app
+    nugetFeeds?: NuGetFeed[]; // Registered NuGet package feeds for .NET workers declaring a custom source
     sentryTelemetryConsent?: TelemetryConsentChoice | null; // User consent choice for Sentry warning/error telemetry
     proxy?: ProxySettings; // Node-side proxy settings for network calls in the main process
     toolRatings?: { [toolId: string]: MyToolRating }; // This install's own submitted rating/comment per tool

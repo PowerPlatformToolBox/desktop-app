@@ -21,12 +21,46 @@ export interface DotNetDownloadOptions {
     signal?: AbortSignal;
     maxBytes?: number;
     timeoutMs?: number;
+    /** Extra request headers (e.g. Authorization for authenticated feeds); sent to the initial URL and same-host redirects only. */
+    headers?: Record<string, string>;
 }
 
 export function dotNetNuGetPackageUrl(packageId: string, normalizedVersion: string): string {
     const id = encodeURIComponent(packageId.toLowerCase());
     const version = encodeURIComponent(normalizedVersion.toLowerCase());
     return `${DOTNET_NUGET_FLAT_CONTAINER}${id}/${version}/${id}.${version}.nupkg`;
+}
+
+/**
+ * Build the flat-container (PackageBaseAddress) .nupkg URL for a custom feed from its service index JSON.
+ */
+export function dotNetPackageUrlFromServiceIndex(serviceIndexJson: string, packageId: string, normalizedVersion: string): string {
+    let resources: unknown;
+    try {
+        resources = (JSON.parse(serviceIndexJson) as { resources?: unknown }).resources;
+    } catch {
+        throw new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, "The feed service index is not valid JSON");
+    }
+    if (!Array.isArray(resources)) throw new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, "The feed service index has no resources");
+    const base = resources.find(
+        (resource): resource is { "@id": string; "@type": string } =>
+            !!resource &&
+            typeof resource === "object" &&
+            typeof (resource as { "@type"?: unknown })["@type"] === "string" &&
+            (resource as { "@type": string })["@type"].startsWith("PackageBaseAddress/3.0.0") &&
+            typeof (resource as { "@id"?: unknown })["@id"] === "string",
+    );
+    if (!base) throw new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, "The feed service index does not expose PackageBaseAddress/3.0.0");
+    let baseUrl: URL;
+    try {
+        baseUrl = new URL(base["@id"]);
+    } catch {
+        throw new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, "The feed package base address is not a valid URL");
+    }
+    if (baseUrl.protocol !== "https:" || baseUrl.username || baseUrl.password) throw new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, "The feed package base address must use HTTPS");
+    const id = encodeURIComponent(packageId.toLowerCase());
+    const version = encodeURIComponent(normalizedVersion.toLowerCase());
+    return `${baseUrl.href.endsWith("/") ? baseUrl.href : `${baseUrl.href}/`}${id}/${version}/${id}.${version}.nupkg`;
 }
 
 export function dotNetPackageSha512(bytes: Buffer): string {
@@ -51,10 +85,13 @@ export function downloadDotNetPackage(url: string, options: DotNetDownloadOption
         const failed = (details: string): void => finish(new DotNetToolPreparationError("DOWNLOAD_FAILED", undefined, details));
         const onAbort = (): void => finish(new DotNetToolPreparationError("CANCELLED"));
         const deadline = setTimeout(() => failed("Package download timed out"), options.timeoutMs ?? DOTNET_PACKAGE_LIMITS.downloadTimeoutMs);
+        let initialHost = "";
         const get = (target: URL, redirects: number): void => {
             if (target.protocol !== "https:") return failed("Package downloads require HTTPS");
             try {
-                request = https.get(target, { agent: options.agentForUrl?.(target.href), headers: { "User-Agent": "PowerPlatformToolBox" } }, (response) => {
+                // Credentials are only ever sent to the feed's own host, never across cross-host redirects (e.g. to CDN blobs).
+                const headers = options.headers && target.host === initialHost ? { ...options.headers, "User-Agent": "PowerPlatformToolBox" } : { "User-Agent": "PowerPlatformToolBox" };
+                request = https.get(target, { agent: options.agentForUrl?.(target.href), headers }, (response) => {
                     const status = response.statusCode ?? 0;
                     if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
                         response.resume();
@@ -107,6 +144,7 @@ export function downloadDotNetPackage(url: string, options: DotNetDownloadOption
         } catch {
             return failed("Invalid package URL");
         }
+        initialHost = initial.host;
         get(initial, 0);
     });
 }

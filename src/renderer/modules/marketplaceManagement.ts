@@ -141,13 +141,42 @@ function renderRegistryIssuesBanner(): string {
     }
 
     const hasErrors = registryIssues.some((issue) => issue.severity === "error");
-    const items = registryIssues.map((issue) => `<li><strong>${escapeHtml(issue.sourceLabel)}</strong>: ${escapeHtml(issue.message)}</li>`).join("");
+    const items = registryIssues
+        .map((issue) => {
+            const signInButton = issue.requiresSignIn
+                ? ` <button type="button" class="fluent-button fluent-button-secondary marketplace-source-signin-btn" data-signin-source-id="${escapeHtml(issue.sourceId)}">Sign in</button>`
+                : "";
+            return `<li><strong>${escapeHtml(issue.sourceLabel)}</strong>: ${escapeHtml(issue.message)}${signInButton}</li>`;
+        })
+        .join("");
     return `
         <div class="marketplace-source-issues ${hasErrors ? "has-errors" : ""}" role="status">
             <p>${hasErrors ? "Some marketplace sources could not be loaded. Tools from those sources are not shown." : "The marketplace loaded with limitations."}</p>
             <ul>${items}</ul>
         </div>
     `;
+}
+
+/** Bind the Sign in buttons rendered by the registry issues banner. */
+function bindMarketplaceSignInButtons(container: HTMLElement): void {
+    // Renderer unit tests stub list containers with minimal objects; nothing to bind in that case.
+    if (typeof container.querySelectorAll !== "function") return;
+    container.querySelectorAll<HTMLButtonElement>("button[data-signin-source-id]").forEach((button) => {
+        button.addEventListener("click", () => {
+            const sourceId = button.getAttribute("data-signin-source-id");
+            if (!sourceId) return;
+            button.disabled = true;
+            button.textContent = "Signing in...";
+            void window.toolboxAPI
+                .signInMarketplaceSource(sourceId)
+                .then(() => loadMarketplace({ forceRefresh: true }))
+                .catch((error: unknown) => {
+                    button.disabled = false;
+                    button.textContent = "Sign in";
+                    void window.toolboxAPI.utils.showNotification({ title: "Marketplace sign-in failed", body: toReadableIpcError(error), type: "error", duration: 0 });
+                });
+        });
+    });
 }
 
 /**
@@ -172,6 +201,7 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
                 <p class="empty-state-hint">Make sure at least one marketplace source is enabled in Settings.</p>
             </div>
         `;
+        bindMarketplaceSignInButtons(marketplaceList);
         return;
     }
 
@@ -333,6 +363,7 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
             </div>
         `;
 
+        bindMarketplaceSignInButtons(marketplaceList);
         document.getElementById("marketplace-suggest-tool-empty-btn")?.addEventListener("click", () => {
             import("./toolIdeasModal").then(({ openToolIdeasModal }) => openToolIdeasModal()).catch((error) => logError(error instanceof Error ? error : new Error(String(error))));
         });
@@ -445,6 +476,7 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
         })
         .join("");
     marketplaceList.insertAdjacentHTML("afterbegin", renderRegistryIssuesBanner());
+    bindMarketplaceSignInButtons(marketplaceList);
 
     // Ensure SVG mask icons are initialized (theme-aware icons via currentColor)
     applyToolIconMasks(marketplaceList);

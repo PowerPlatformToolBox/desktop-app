@@ -2,7 +2,7 @@
  * Renderer-specific type definitions
  */
 
-import type { MarketplaceSource, PreviewFeatureFlags, ProxySettings, TelemetryConsentChoice, ToolRegistryEntry } from "../../common/types";
+import type { MarketplaceSource, NuGetFeed, PreviewFeatureFlags, ProxySettings, TelemetryConsentChoice, ToolRegistryEntry } from "../../common/types";
 
 /**
  * Interface for an open tool instance
@@ -70,6 +70,7 @@ export interface SettingsState {
     enablePreviewFeatures?: boolean;
     previewFeatures?: PreviewFeatureFlags;
     marketplaceSources?: MarketplaceSource[];
+    nugetFeeds?: NuGetFeed[];
     sentryTelemetryConsent?: TelemetryConsentChoice | null;
     proxy?: ProxySettings;
 }
