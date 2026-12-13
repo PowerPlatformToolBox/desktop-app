@@ -6935,7 +6935,7 @@ body.dark-theme .csp-warning ul {
     background: color.change($notification-error-dark, $alpha: 0.14);
 }
 
-.context-menu-item span {
+.context-menu-item span:not(.context-menu-icon) {
     flex: 1;
 }
 
