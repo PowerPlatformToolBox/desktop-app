@@ -8,9 +8,11 @@ import { FileDialogFilter, ModalWindowMessagePayload, ModalWindowOptions, Native
 import { CommunityLinksCollection } from "./communityLinks";
 import { DataverseBatchRequest, DataverseBatchResult, DataverseExecuteRequest, DataverseHeaderConsentDecision, DataverseHeaderConsentRequest, DataverseUser, DataverseUserPage } from "./dataverse";
 import { Connection } from "./connection";
+import { ConnectionProviderInfo } from "./connectionProvider";
+import { ExtensionCatalog, InstalledExtension } from "./extension";
 import { CspConsentRecord, DataverseHeaderConsentRecord, LastUsedToolEntry, LastUsedToolUpdate, MarketplaceSourceIssue, ProxySettings, UserSettings } from "./settings";
 import { Terminal, TerminalOptions } from "./terminal";
-import { CapabilityTagEntry, MyToolRating, Tool, ToolContext, ToolFeatures, ToolManifest, ToolRatingAggregate, ToolRegistryEntry, ToolSettings } from "./tool";
+import { CapabilityTagEntry, MyToolRating, Tool, ToolContext, ToolFeatures, ToolManifest, ToolRatingAggregate, ToolReviewContext, ToolRegistryEntry, ToolSettings } from "./tool";
 import { ToolIdea, ToolIdeaSubmission, ToolIdeaUpvoteResult } from "./toolIdea";
 
 export interface InvocationConnectionsPrompt {
@@ -38,6 +40,10 @@ export interface ConnectionsAPI {
     authenticate: (connectionId: string) => Promise<void>;
     exportConnections: (ids?: string[]) => Promise<{ version: 1; exportedAt: string; connections: Partial<Connection>[] }>;
     importConnections: (data: unknown) => Promise<{ imported: number; skipped: number; warnings: string[] }>;
+    /** Connection providers contributed by extensions */
+    getProviders: () => Promise<ConnectionProviderInfo[]>;
+    /** Reload connections from all extension connection providers */
+    refreshProviders: () => Promise<ConnectionProviderInfo[]>;
     /** ConnectionId-based system-users lookup for the connection-selection modals (used before a tool instance exists). */
     getSystemUsersForConnection: (connectionId: string) => Promise<DataverseUser[]>;
     searchSystemUsersForConnection: (connectionId: string, search?: string, nextLink?: string) => Promise<DataverseUserPage>;
@@ -270,6 +276,17 @@ export interface SplitLayoutAPI {
  * Main ToolboxAPI interface
  */
 export interface ToolboxAPI {
+    extensions: {
+        list: () => Promise<InstalledExtension[]>;
+        loadLocal: (rootPath: string) => Promise<InstalledExtension>;
+        reload: (id: string) => Promise<void>;
+        unload: (id: string) => Promise<void>;
+        refreshProvider: (id: string) => Promise<void>;
+        catalog: () => Promise<ExtensionCatalog>;
+        install: (sourceId: string, id: string, version: string) => Promise<InstalledExtension>;
+        installNpm: (packageName: string) => Promise<InstalledExtension>;
+        update: (id: string) => Promise<InstalledExtension>;
+    };
     getUserSettings: () => Promise<UserSettings>;
     updateUserSettings: (settings: Partial<UserSettings>) => Promise<void>;
     getSetting: (key: string) => Promise<unknown>;
@@ -295,6 +312,8 @@ export interface ToolboxAPI {
     installTool: (packageName: string) => Promise<Tool>;
     uninstallTool: (packageName: string, toolId: string) => Promise<void>;
     getToolWebviewHtml: (packageName: string) => Promise<string | null>;
+    /** SVG markup of a tool's bundled icon (a path under its `dist/` folder), or null if unavailable. */
+    getToolIconSvg: (toolId: string, iconPath: string) => Promise<string | null>;
     getToolContext: (packageName: string, connectionUrl?: string, accessToken?: string) => Promise<ToolContext>;
     getLatestToolVersion: (packageName: string) => Promise<string | null>;
     updateTool: (packageName: string) => Promise<Tool>;
@@ -404,6 +423,7 @@ export interface ToolboxAPI {
     fetchRegistryTools: (options?: { forceRefresh?: boolean }) => Promise<ToolRegistryEntry[]>;
     getRegistryIssues: () => Promise<MarketplaceSourceIssue[]>;
     fetchCommunityLinks: () => Promise<CommunityLinksCollection | null>;
+    fetchSponsors: () => Promise<unknown>;
     installToolFromRegistry: (toolId: string) => Promise<{ manifest: ToolManifest; tool: Tool }>;
     checkToolUpdates: (toolId: string) => Promise<{ hasUpdate: boolean; latestVersion?: string }>;
     isToolUpdating: (toolId: string) => Promise<boolean>;
@@ -412,12 +432,15 @@ export interface ToolboxAPI {
     /** Install the beta (pre-release) npm package for a registry tool and return the loaded Tool. */
     installPrereleaseToolFromNpm: (npmPackageName: string) => Promise<Tool>;
     /** Submit (or update) this install's star rating/comment for a tool; returns the recomputed aggregate. */
-    submitToolRating: (toolId: string, rating: number, comment?: string) => Promise<ToolRatingAggregate>;
+    submitToolRating: (toolId: string, rating: number, comment?: string, toolVersion?: string) => Promise<ToolRatingAggregate>;
+    /** Resolve whether a tool is installed locally (and its installed version) before allowing a review. Rejects if the state cannot be loaded. */
+    getToolReviewContext: (toolId: string) => Promise<ToolReviewContext>;
     /** Get this install's previously submitted rating/comment for a tool, if any. */
     getMyToolRating: (toolId: string) => Promise<MyToolRating | null>;
     fetchToolIdeas: () => Promise<ToolIdea[]>;
     submitToolIdea: (idea: ToolIdeaSubmission) => Promise<void>;
     upvoteToolIdea: (ideaId: string) => Promise<ToolIdeaUpvoteResult>;
+    removeToolIdeaVote: (ideaId: string) => Promise<ToolIdeaUpvoteResult>;
 
     // Split layout namespace
     splitLayout: SplitLayoutAPI;

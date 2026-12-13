@@ -20,7 +20,7 @@ export function validateConnectionAssignments(
         }
         const connection = getConnection(id);
         if (!connection) throw new Error(`Connection '${id}' for slot ${index + 1} (${slot.label}) not found.`);
-        if (!isConnectionCompatible(connection, { connectionTypes: slot.connectionTypes, enabledForPowerPlatformAPI: features?.enabledForPowerPlatformAPI })) {
+        if (!isConnectionCompatible(connection, { connectionTypes: slot.connectionTypes, enabledForPowerPlatformAPI: features?.enabledForPowerPlatformAPI, apis: features?.apis })) {
             throw new Error(`Connection '${connection.name}' (${resolveConnectionType(connection.connectionType)}) is not compatible with slot ${index + 1} (${slot.label}).`);
         }
     }
@@ -43,7 +43,7 @@ export function resolveSupportedConnectionTypes(features?: ToolFeatures | null):
 export function isConnectionCompatible(connection: Pick<Connection, "connectionType" | "authenticationType" | "enabledForPowerPlatformAPI">, features?: ToolFeatures | null): boolean {
     const type = resolveConnectionType(connection.connectionType);
     if (!resolveSupportedConnectionTypes(features).includes(type)) return false;
-    if (features?.enabledForPowerPlatformAPI) {
+    if (features?.enabledForPowerPlatformAPI && !features.apis?.pp) {
         return type === "dataverse" && connection.authenticationType === "clientSecret" && connection.enabledForPowerPlatformAPI === true;
     }
     return true;

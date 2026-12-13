@@ -7,6 +7,7 @@ import { resolveConnectionRequirements as resolveConnectionSlots } from "../../c
 import { connectionProductLabel } from "../../common/connectionProduct";
 import { logError, logInfo, logWarn } from "../../common/logger";
 import type { MarketplaceSourceIssue, ToolRegistryEntry } from "../../common/types";
+import { getNewToolsWindow, isToolPublishedSince } from "../../common/types/settings";
 import type { ToolDetail } from "../types/index";
 import { renderMarkdownToSafeHtml, wireExternalLinks } from "../utils/markdown";
 import { formatPackageSize } from "../utils/packageSize";
@@ -15,6 +16,7 @@ import { normalizeHttpsUrl, normalizeRepositoryUrl } from "../utils/repositoryUr
 import { getUnsupportedBadgeTitle, getUnsupportedRequirement } from "../utils/toolCompatibility";
 import { applyToolIconMasks, escapeHtml, generateToolIconHtml } from "../utils/toolIconResolver";
 import { compareVerifiedFirst, isVerifiedTool, renderVerifiedBadge } from "../utils/toolMaturity";
+import { getToolReviewUnavailableMessage, resolveToolReviewAccess } from "../utils/toolReviewAccess";
 import { openRateToolModal } from "./rateToolModal";
 import { openReportConcernModal } from "./reportConcernModal";
 import { launchTool, openLocalPageAsTab } from "./toolManagement";
@@ -197,6 +199,9 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
     const privateMarketplaceFilterRow = document.getElementById("marketplace-private-marketplace-filter-row") as HTMLElement | null;
     const sortSelect = document.getElementById("marketplace-sort-select") as HTMLSelectElement | null;
     const userSettings = await window.toolboxAPI.getUserSettings();
+    const newToolsWindow = getNewToolsWindow(userSettings);
+    const newFilterLabel = document.querySelector('label[for="marketplace-new-filter"] span');
+    if (newFilterLabel) newFilterLabel.textContent = `New ${newToolsWindow.label}`;
     const hasConfiguredPrivateMarketplace = (userSettings.marketplaceSources || []).some((source) => source.type === "private");
 
     if (privateMarketplaceFilterRow) {
@@ -250,7 +255,7 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
             }
         }
 
-        const toolIsNew = isToolNew(t);
+        const toolIsNew = isToolPublishedSince(t.createdAt, newToolsWindow.since);
 
         // Category filter
         if (selectedCategory && (!Array.isArray(t.categories) || !t.categories.includes(selectedCategory))) {
@@ -325,7 +330,7 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
                 <p>No matching tools</p>
                 <p class="empty-state-hint">${emptyMessage}</p>
                 ${hasActiveFilters ? '<a href="#" class="empty-state-link" id="marketplace-clear-filters-link">Clear all filters</a>' : ""}
-                <button type="button" class="fluent-button fluent-button-primary" id="marketplace-suggest-tool-empty-btn">Suggest a Tool</button>
+                <button type="button" class="fluent-button fluent-button-primary" id="marketplace-suggest-tool-empty-btn">Share an idea</button>
             </div>
         `;
 
@@ -359,8 +364,7 @@ export async function loadMarketplace(options?: { forceRefresh?: boolean }): Pro
                 : "";
             const compactTagsClass = mcpHeadlessEnabled ? "marketplace-item-top-tags has-mcp-badge" : "marketplace-item-top-tags";
 
-            // Check if tool is new (created within last 7 days)
-            const isNewTool = isToolNew(tool);
+            const isNewTool = isToolPublishedSince(tool.createdAt, newToolsWindow.since);
 
             // Show all categories for this tool
             const categoriesHtml = Array.isArray(tool.categories) && tool.categories.length ? tool.categories.map((t) => `<span class="tool-tag">${t}</span>`).join("") : "";
@@ -622,14 +626,6 @@ function populateMarketplaceFilters(): void {
     }
 }
 
-function isToolNew(tool: ToolDetail): boolean {
-    if (!tool.createdAt) return false;
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-    const createdDate = new Date(tool.createdAt);
-    return createdDate >= sevenDaysAgo;
-}
-
 /**
  * Open tool detail as a tab (replaces the old BrowserWindow modal approach)
  */
@@ -687,7 +683,8 @@ function renderToolDetailContent(panel: HTMLElement, tool: ToolDetail, isInstall
     const iconHtml = buildToolIconHtml(tool);
 
     const linkItems: string[] = [];
-    linkItems.push(`<a id="tool-detail-rate-link" class="tool-detail-tab-link" href="#" role="button">Rate this tool</a>`);
+    // Hidden until this tool's installation state resolves as installed.
+    const rateMarkup = `<span id="tool-detail-rate-wrap" style="display:none"><a id="tool-detail-rate-link" class="tool-detail-tab-link" href="#" role="button">Rate this tool</a><span aria-hidden="true"> • </span></span>`;
     const repositoryUrl = normalizeRepositoryUrl(tool.repository);
     if (repositoryUrl) {
         linkItems.push(`<a id="tool-detail-repo-link" class="tool-detail-tab-link" href="${escapeHtml(repositoryUrl)}" data-url="${escapeHtml(repositoryUrl)}">Repository</a>`);
@@ -697,7 +694,7 @@ function renderToolDetailContent(panel: HTMLElement, tool: ToolDetail, isInstall
         linkItems.push(`<a id="tool-detail-website-link" class="tool-detail-tab-link" href="${escapeHtml(websiteUrl)}" data-url="${escapeHtml(websiteUrl)}">Website</a>`);
     }
     linkItems.push(`<a id="tool-detail-report-link" class="tool-detail-tab-link tool-detail-tab-link-warning" href="#" role="button">Report a concern</a>`);
-    const linksMarkup = linkItems.length ? `<div class="tool-detail-tab-links">${linkItems.join('<span aria-hidden="true"> • </span>')}</div>` : "";
+    const linksMarkup = `<div class="tool-detail-tab-links">${rateMarkup}${linkItems.join('<span aria-hidden="true"> • </span>')}</div>`;
 
     const readmePlaceholder = tool.readmeUrl ? "Loading README..." : "README is not available for this tool.";
     const unsupportedAttr = tool.isSupported === false ? `disabled title="This tool is not compatible with your version of Power Platform ToolBox"` : "";
@@ -753,7 +750,7 @@ function renderToolDetailContent(panel: HTMLElement, tool: ToolDetail, isInstall
     const rateLink = panel.querySelector<HTMLAnchorElement>("#tool-detail-rate-link");
     rateLink?.addEventListener("click", (e) => {
         e.preventDefault();
-        openRateToolModal({ id: tool.id, name: tool.name })
+        openRateToolModal({ id: tool.id, name: tool.name, repository: tool.repository })
             .then((aggregate) => {
                 if (!aggregate) return;
                 const metaList = panel.querySelector<HTMLElement>("#tool-detail-tab-meta-list");
@@ -784,7 +781,24 @@ function renderToolDetailContent(panel: HTMLElement, tool: ToolDetail, isInstall
     const uninstallBtn = panel.querySelector<HTMLButtonElement>("#tool-detail-uninstall-btn");
     const prereleaseBtn = panel.querySelector<HTMLButtonElement>("#tool-detail-prerelease-btn");
     const installedBadge = panel.querySelector<HTMLElement>("#tool-detail-installed-badge");
+    const rateWrap = panel.querySelector<HTMLElement>("#tool-detail-rate-wrap");
+    let rateRefreshToken = 0;
+    // Rating is offered only after this tool's own installation state resolves as installed.
+    const refreshRateAvailability = async (toolInstalled: boolean): Promise<void> => {
+        const token = ++rateRefreshToken;
+        if (rateWrap) rateWrap.style.display = "none";
+        if (!toolInstalled) return;
+        const access = await resolveToolReviewAccess(tool.id);
+        if (token !== rateRefreshToken || !panel.isConnected) return;
+        if (access.status === "eligible") {
+            if (rateWrap) rateWrap.style.display = "";
+        } else if (access.status === "unknown") {
+            logError("Failed to resolve tool installation state for review", access.error);
+            await window.toolboxAPI.utils.showNotification({ title: "Review unavailable", body: getToolReviewUnavailableMessage(access) ?? "", type: "error" }).catch(() => undefined);
+        }
+    };
     const setInstalledState = (toolInstalled: boolean): void => {
+        void refreshRateAvailability(toolInstalled);
         if (installBtn) {
             installBtn.style.display = toolInstalled ? "none" : "inline-flex";
             installBtn.disabled = false;
@@ -991,7 +1005,7 @@ function formatError(error: unknown): string {
 /**
  * Clear all filters in the marketplace section
  */
-function clearMarketplaceFilters(): void {
+function clearMarketplaceFilters(reload = true): void {
     // Clear search input
     const searchInput = document.getElementById("marketplace-search-input") as HTMLInputElement | null;
     if (searchInput) {
@@ -1033,7 +1047,7 @@ function clearMarketplaceFilters(): void {
     }
 
     // Reload the marketplace to reflect the cleared filters
-    loadMarketplace();
+    if (reload) void loadMarketplace();
 }
 
 /**
@@ -1084,11 +1098,19 @@ export function clearMarketplaceDropdownFilters(): void {
  * Used when navigating to the marketplace from the new-tools notification banner.
  */
 export function filterMarketplaceByNew(): void {
+    clearMarketplaceFilters(false);
     const newFilter = document.getElementById("marketplace-new-filter") as HTMLInputElement | null;
     if (newFilter) {
         newFilter.checked = true;
     }
     loadMarketplace();
+}
+
+export function filterMarketplaceFromHomepage(filter: "all" | "mcp"): void {
+    clearMarketplaceFilters(false);
+    const mcpFilter = document.getElementById("marketplace-mcp-enabled-filter") as HTMLInputElement | null;
+    if (mcpFilter) mcpFilter.checked = filter === "mcp";
+    void loadMarketplace();
 }
 
 /**

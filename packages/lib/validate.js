@@ -1,6 +1,7 @@
 // @ts-check
 "use strict";
 const { hasConnectionSlotDefinitions, validateConnectionSlotDefinitions } = require("./connectionSlots.js");
+const { resolveToolApis } = require("./apiFeatures");
 
 /**
  * Tool validation logic for Power Platform ToolBox tools.
@@ -11,7 +12,7 @@ const { hasConnectionSlotDefinitions, validateConnectionSlotDefinitions } = requ
 /** @typedef {{ "connect-src"?: string[]; "script-src"?: string[]; "style-src"?: string[]; "img-src"?: string[]; "font-src"?: string[]; "frame-src"?: string[]; "media-src"?: string[] }} CspExceptions */
 /** @typedef {{ repository?: string; website?: string; funding?: string; readmeUrl?: string }} Configurations */
 /** @typedef {{ label?: string; connectionTypes?: Array<"dataverse" | "financeOperations">; required?: boolean }} ConnectionSlotDefinition */
-/** @typedef {{ connections?: number | { min?: number; max?: number } | { slots: ConnectionSlotDefinition[] }; connectionTypes?: Array<"dataverse" | "financeOperations">; multiConnection?: "required" | "optional" | "none"; connectionRequirement?: "required" | "optional"; minAPI?: string; enabledForPowerPlatformAPI?: boolean }} Features */
+/** @typedef {{ connections?: number | { min?: number; max?: number } | { slots: ConnectionSlotDefinition[] }; connectionTypes?: Array<"dataverse" | "financeOperations">; multiConnection?: "required" | "optional" | "none"; connectionRequirement?: "required" | "optional"; minAPI?: string; enabledForPowerPlatformAPI?: boolean; apis?: { pp?: { required?: boolean }; arm?: { required?: boolean }; graph?: { required?: boolean; scopes: string[] } } }} Features */
 /**
  * @typedef {{
  *   name: string;
@@ -24,6 +25,8 @@ const { hasConnectionSlotDefinitions, validateConnectionSlotDefinitions } = requ
  *   icon?: string;
  *   configurations?: Configurations;
  *   features?: Features;
+ *   pptbExtensionKind?: unknown;
+ *   pptbConnectionProviders?: unknown;
  * }} ToolPackageJson
  */
 /**
@@ -173,6 +176,10 @@ async function validatePackageJson(packageJson, options = {}) {
     const errors = /** @type {string[]} */ ([]);
     const warnings = /** @type {string[]} */ ([]);
 
+    if (packageJson.pptbExtensionKind !== undefined || packageJson.pptbConnectionProviders !== undefined) {
+        errors.push("Tool packages cannot declare an extension kind or connection providers");
+    }
+
     // Required fields
     if (!packageJson.name || typeof packageJson.name !== "string") {
         errors.push("Package name is required and must be a string");
@@ -319,13 +326,14 @@ async function validatePackageJson(packageJson, options = {}) {
         if (features === null || typeof features !== "object" || Array.isArray(features)) {
             errors.push("features must be a non-array object with optional 'connections', 'multiConnection', 'connectionRequirement', 'minAPI', and 'enabledForPowerPlatformAPI' properties");
         } else {
-            const VALID_FEATURE_KEYS = ["connections", "connectionTypes", "multiConnection", "connectionRequirement", "minAPI", "enabledForPowerPlatformAPI"];
+            const VALID_FEATURE_KEYS = ["connections", "connectionTypes", "multiConnection", "connectionRequirement", "minAPI", "enabledForPowerPlatformAPI", "apis"];
             const featureKeys = Object.keys(features);
             const invalidKeys = featureKeys.filter((key) => !VALID_FEATURE_KEYS.includes(key));
 
             if (invalidKeys.length > 0) {
                 errors.push(`features can only contain ${VALID_FEATURE_KEYS.map((k) => `'${k}'`).join(", ")} properties. Invalid properties: ${invalidKeys.join(", ")}`);
             }
+            errors.push(...resolveToolApis(features).errors);
 
             const usesModernConnections = features.connections !== undefined;
             if (features.connectionTypes !== undefined) {
@@ -393,6 +401,7 @@ async function validatePackageJson(packageJson, options = {}) {
             }
 
             if (features.enabledForPowerPlatformAPI !== undefined) {
+                warnings.push("features.enabledForPowerPlatformAPI is deprecated; use features.apis.pp.required instead");
                 if (typeof features.enabledForPowerPlatformAPI !== "boolean") {
                     errors.push("features.enabledForPowerPlatformAPI must be a boolean (true or false)");
                 }

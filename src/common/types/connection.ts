@@ -5,7 +5,20 @@
 /**
  * Authentication type for Dataverse connection
  */
-export type AuthenticationType = "interactive" | "clientSecret" | "usernamePassword" | "connectionString";
+export type AuthenticationType = "interactive" | "clientSecret" | "usernamePassword" | "connectionString" | "external";
+
+/**
+ * Prefix used for the IDs of connections supplied by extension connection providers.
+ * Full format: `ext:<providerId>:<providerConnectionId>`
+ */
+export const EXTERNAL_CONNECTION_ID_PREFIX = "ext:";
+
+/**
+ * Returns true when the connection ID belongs to an extension connection provider
+ */
+export function isExternalConnectionId(id: string | null | undefined): boolean {
+    return typeof id === "string" && id.startsWith(EXTERNAL_CONNECTION_ID_PREFIX);
+}
 
 export type ConnectionType = "dataverse" | "financeOperations";
 
@@ -56,6 +69,9 @@ export function normalizeConnection(connection: Connection): NormalizedConnectio
         connection.scopesForPowerPlatformAPI !== undefined
     ) {
         throw new Error("Finance & Operations connections cannot enable Power Platform API access.");
+    }
+    if (connection.enabledForAzureAPI || connection.enabledForGraphAPI) {
+        throw new Error("Finance & Operations connections cannot enable Azure Resource Manager or Microsoft Graph API access.");
     }
     return {
         ...connection,
@@ -117,12 +133,22 @@ export interface Connection {
     hasIncompleteCredentials?: boolean;
     // Whether this connection can be used for Power Platform API operations
     enabledForPowerPlatformAPI?: boolean;
+    enabledForAzureAPI?: boolean;
+    enabledForGraphAPI?: boolean;
     // Granted scopes for Power Platform API authentication
     scopesForPowerPlatformAPI?: string[];
     // Separate access token for Power Platform API (https://api.powerplatform.com scope)
     powerPlatformAccessToken?: string;
     // Expiry for the Power Platform access token
     powerPlatformTokenExpiry?: string;
+    // Extension connection provider that supplied this connection (authenticationType "external")
+    providerId?: string;
+    // Display name of the extension connection provider
+    providerName?: string;
+    // Connections from extension providers cannot be edited, deleted or exported
+    readOnly?: boolean;
+    // Free-text description supplied by the connection provider
+    description?: string;
 }
 
 /**
@@ -136,8 +162,12 @@ export function isConnection(obj: unknown): obj is Connection {
         typeof conn.name === "string" &&
         typeof conn.url === "string" &&
         (conn.environment === "Dev" || conn.environment === "Test" || conn.environment === "UAT" || conn.environment === "Production") &&
-        (conn.authenticationType === "interactive" || conn.authenticationType === "clientSecret" || conn.authenticationType === "usernamePassword" || conn.authenticationType === "connectionString") &&
-        isSupportedConnectionConfiguration(conn)
+        (conn.authenticationType === "interactive" ||
+            conn.authenticationType === "clientSecret" ||
+            conn.authenticationType === "usernamePassword" ||
+            conn.authenticationType === "connectionString" ||
+            conn.authenticationType === "external") &&
+        (conn.authenticationType === "external" ? conn.connectionType === undefined || conn.connectionType === "dataverse" : isSupportedConnectionConfiguration(conn))
     );
 }
 
@@ -186,6 +216,11 @@ export interface UIConnectionData {
     categoryColor?: string;
     hasIncompleteCredentials?: boolean;
     enabledForPowerPlatformAPI?: boolean;
+    enabledForAzureAPI?: boolean;
+    enabledForGraphAPI?: boolean;
+    providerId?: string;
+    providerName?: string;
+    readOnly?: boolean;
 }
 
 /**

@@ -32,8 +32,11 @@
         "dataverseAPI.d.ts",
         "financeOperationsAPI.d.ts",
         "powerplatformAPI.d.ts",
+        "azureAPI.d.ts",
         "pptbConfig.d.ts",
         "toolManifest.d.ts",
+        "extension.d.ts",
+        "connectionProvider.d.ts",
         "bin/",
         "README.md"
     ],

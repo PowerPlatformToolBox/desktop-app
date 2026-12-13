@@ -146,7 +146,7 @@ export function getSelectMultiConnectionModalView(isDarkTheme: boolean, optionsO
             } to continue.
         </div>
         <div id="power-platform-api-info-multi" class="modal-warning" style="display: none; margin-bottom: 12px;">
-            <span>This tool uses Power Platform API. Selecting a connection that is not enabled for PP API may cause issues while using this tool.</span>
+            <span>Required APIs: PP. Choose connections with matching tags.</span>
         </div>
         
         <div class="modal-search-container">
@@ -308,7 +308,7 @@ function getConnectionSlotsModalView(isDarkTheme: boolean, options: SelectMultiC
                 ? "Assign each required connection for its labeled purpose. Optional slots can remain empty."
                 : `Choose at least ${minConnections} connection${minConnections === 1 ? "" : "s"}. You can assign up to ${maxConnections} slots.`
         }</div>
-        <div id="power-platform-api-info-multi" class="modal-warning" style="display:none;margin-bottom:12px"><span>This tool uses Power Platform API. Select connections enabled for PP API.</span></div>
+        <div id="power-platform-api-info-multi" class="modal-warning" style="display:none;margin-bottom:12px"><span>Required APIs: PP. Choose connections with matching tags.</span></div>
         <div class="slot-selection-layout">
             <div id="connection-slot-rail" class="connection-slot-rail">${slots}${
                 options.slots ? "" : `<button id="add-connection-slot-btn" class="connection-slot-add" type="button" ${initialSlotCount >= maxConnections ? "disabled" : ""}>+ Add connection</button>`
@@ -320,7 +320,7 @@ function getConnectionSlotsModalView(isDarkTheme: boolean, options: SelectMultiC
                     <div class="modal-filter-dropdown" id="multi-connection-filter-dropdown" style="display:none">
                         <div class="modal-filter-section"><div class="modal-filter-title">Sort By</div><select id="multi-connection-sort" class="modal-filter-select"><option value="last-used">Last Used</option><option value="name-asc">Name (A-Z)</option><option value="name-desc">Name (Z-A)</option><option value="environment">Environment Type</option></select></div>
                         <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Environment</div><select id="multi-connection-env-filter" class="modal-filter-select"><option value="">All Environments</option><option value="Dev">Dev</option><option value="Test">Test</option><option value="UAT">UAT</option><option value="Production">Production</option></select></div>
-                        <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Authentication</div><select id="multi-connection-auth-filter" class="modal-filter-select"><option value="">All Auth Types</option><option value="interactive">Microsoft Login</option><option value="clientSecret">Client Secret</option><option value="usernamePassword">Username/Password</option></select></div>
+                        <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Authentication</div><select id="multi-connection-auth-filter" class="modal-filter-select"><option value="">All Auth Types</option><option value="interactive">Microsoft Login</option><option value="clientSecret">Client Secret</option><option value="usernamePassword">Username/Password</option><option value="external">Extension</option></select></div>
                         <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Category</div><select id="multi-connection-category-filter" class="modal-filter-select"><option value="">All Categories</option></select></div>
                     </div>
                 </div>

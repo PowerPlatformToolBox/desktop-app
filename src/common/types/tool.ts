@@ -26,6 +26,7 @@ export interface CapabilityTagEntry {
  * Tool features configuration
  */
 export interface ToolFeatures {
+    apis?: import("../../../packages/types/toolManifest").ToolPackageFeatures["apis"];
     /** Supported products; omitted declarations support Dataverse only. */
     connectionTypes?: ConnectionType[];
     /** Existing count/range behavior, or opt-in fixed slot definitions. */
@@ -53,8 +54,8 @@ export interface ToolFeatures {
     minAPI?: string;
     /**
      * Whether this tool requires connections enabled for Power Platform API
-     * When true, only connections with Client ID/Secret authentication and
-     * enabledForPowerPlatformAPI=true will be shown in the connection selection modal.
+     * Legacy requirement hint. Connections remain selectable when not enabled.
+     * @deprecated Use `apis.pp.required` instead. Retained for backward compatibility.
      */
     enabledForPowerPlatformAPI?: boolean;
 }
@@ -137,6 +138,19 @@ export interface ToolSettings {
 export interface MyToolRating {
     rating: number;
     comment?: string;
+}
+
+/**
+ * Installation state used to decide whether a tool can be reviewed. Resolved from the
+ * canonical installed-tool manifest in the main process, keyed by the stable tool id.
+ */
+export interface ToolReviewContext {
+    toolId: string;
+    installed: boolean;
+    /** Installed version from local installation metadata (undefined if unavailable). */
+    version?: string;
+    /** Repository URL recorded in the installed tool's metadata. */
+    repository?: string;
 }
 
 /**

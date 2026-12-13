@@ -2,7 +2,12 @@ packages:
     - .
     - packages/*
 
+overrides:
+    "vite>esbuild": "^0.28.2"
+
 ignoredBuiltDependencies:
     - "@parcel/watcher"
-    - electron
     - esbuild
+
+onlyBuiltDependencies:
+    - electron

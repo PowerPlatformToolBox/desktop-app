@@ -71,6 +71,21 @@ describe("ToolWindowManager connection slot routing", () => {
         expect(launch).not.toHaveBeenCalled();
         expect(mainWindow.webContents.send).not.toHaveBeenCalledWith("tool-window:invocation-prompt-connections", expect.anything());
     });
+    it("clears removed extension connections without moving a remaining F&O slot", async () => {
+        const { manager } = createManager();
+        const view = new BrowserView();
+        (manager as any).toolViews.set("tool-1", view);
+        (manager as any).toolConnectionFeatures.set("tool-1", {
+            connections: { slots: [{ label: "Dataverse" }, { label: "F&O", connectionTypes: ["financeOperations"] }, { required: false }] },
+        });
+        (manager as any).toolConnectionInfo.set("tool-1", {
+            connectionIds: ["ext:removed/a:one", "finops", "ext:removed/b:two"],
+            impersonatedUsers: [null, null, null],
+        });
+        await manager.removeExtensionConnections("removed");
+        expect(view.webContents.send).toHaveBeenCalledWith("toolbox:context", expect.objectContaining({ connectionIds: [null, "finops", null] }));
+    });
+
     it("releases connection blockers as soon as a tool closes", async () => {
         const { manager, terminalManager } = createManager();
         const view = new BrowserView();
@@ -102,6 +117,24 @@ describe("ToolWindowManager connection slot routing", () => {
 
         (manager as any).toolConnectionInfo.delete("open-tool");
         expect(manager.getConnectionDeletionBlocker("third-id")).toBeNull();
+    });
+
+    it("resolves the tool identity currently assigned to a connection, for connection providers", () => {
+        const { manager } = createManager();
+        (manager as any).toolInstanceNames.set("open-tool", "Open Tool");
+        (manager as any).toolConnectionInfo.set("open-tool", {
+            connectionIds: ["primary-id", null, "third-id"],
+            impersonatedUsers: [null, null, null],
+        });
+        (manager as any).loadedToolIdentities.set("open-tool", { toolId: "fetchxml-studio", toolName: "FetchXML Studio", toolVersion: "1.0.0", sourcePath: "/some/local/path" });
+
+        expect(manager.getProviderToolContextByConnectionId("third-id")).toEqual({
+            toolId: "fetchxml-studio",
+            toolName: "FetchXML Studio",
+            toolVersion: "1.0.0",
+            instanceId: "open-tool",
+        });
+        expect(manager.getProviderToolContextByConnectionId("unused-id")).toBeNull();
     });
 
     it("routes legacy aliases and arbitrary numeric targets to stable array indexes", () => {
@@ -391,6 +424,15 @@ describe("ToolWindowManager prevent-close behavior", () => {
 
         expect(result).toBe(false);
         expect(manager.hasPreventCloseTools()).toBe(true);
+        expect(dialog.showMessageBoxSync).toHaveBeenCalledWith(
+            mainWindow,
+            expect.objectContaining({
+                buttons: ["Cancel", "Ignore && Close"],
+                normalizeAccessKeys: true,
+                defaultId: 0,
+                cancelId: 0,
+            }),
+        );
     });
 
     it("allows app close confirmation without clearing prevent-close before shutdown commits", () => {
@@ -433,6 +475,15 @@ describe("ToolWindowManager prevent-close behavior", () => {
 
         expect(result).toBe(false);
         expect((manager as any).toolViews.has("tool-1")).toBe(true);
+        expect(dialog.showMessageBoxSync).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                buttons: ["Cancel", "Ignore && Close"],
+                normalizeAccessKeys: true,
+                defaultId: 0,
+                cancelId: 0,
+            }),
+        );
     });
 
     it("closes the tool when close is prevented and user selects Ignore & Close", async () => {

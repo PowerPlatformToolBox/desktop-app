@@ -22,7 +22,7 @@ export function hasRequiredConnectionAssignments(features: ToolFeatures | undefi
 export function connectionSlotFeatures(features: ToolFeatures | undefined, index: number): ToolFeatures {
     const slot = resolveConnectionRequirements(features).slots[index];
     if (!slot) throw new Error(`Connection slot ${index + 1} is not declared.`);
-    return { connectionTypes: slot.connectionTypes, enabledForPowerPlatformAPI: features?.enabledForPowerPlatformAPI };
+    return { connectionTypes: slot.connectionTypes, enabledForPowerPlatformAPI: features?.enabledForPowerPlatformAPI, apis: features?.apis };
 }
 
 /** Normalize requirements without changing existing count/range/legacy defaults. */

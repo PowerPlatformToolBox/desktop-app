@@ -6,6 +6,7 @@ import {
     DATAVERSE_CHANNELS,
     DATAVERSE_HEADER_CONSENT_CHANNELS,
     EVENT_CHANNELS,
+    EXTENSION_CHANNELS,
     FILESYSTEM_CHANNELS,
     MCP_SERVER_CHANNELS,
     NATIVE_WORKER_CONSENT_CHANNELS,
@@ -35,6 +36,17 @@ import type {
  * This is for the main PPTB UI, not for tools
  */
 contextBridge.exposeInMainWorld("toolboxAPI", {
+    extensions: {
+        list: () => ipcRenderer.invoke(EXTENSION_CHANNELS.LIST),
+        loadLocal: (rootPath: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.LOAD_LOCAL, rootPath),
+        reload: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.RELOAD, id),
+        unload: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.UNLOAD, id),
+        refreshProvider: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.REFRESH_PROVIDER, id),
+        catalog: () => ipcRenderer.invoke(EXTENSION_CHANNELS.CATALOG),
+        install: (sourceId: string, id: string, version: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.INSTALL, sourceId, id, version),
+        installNpm: (packageName: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.INSTALL_NPM, packageName),
+        update: (id: string) => ipcRenderer.invoke(EXTENSION_CHANNELS.UPDATE, id),
+    },
     // Settings - Only for PPTB UI
     getUserSettings: () => ipcRenderer.invoke(SETTINGS_CHANNELS.GET_USER_SETTINGS),
     updateUserSettings: (settings: unknown) => ipcRenderer.invoke(SETTINGS_CHANNELS.UPDATE_USER_SETTINGS, settings),
@@ -58,6 +70,8 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
         getBrowserProfiles: (browserType: string) => ipcRenderer.invoke(CONNECTION_CHANNELS.GET_BROWSER_PROFILES, browserType),
         exportConnections: (ids?: string[]) => ipcRenderer.invoke(CONNECTION_CHANNELS.EXPORT_CONNECTIONS, ids),
         importConnections: (data: unknown) => ipcRenderer.invoke(CONNECTION_CHANNELS.IMPORT_CONNECTIONS, data),
+        getProviders: () => ipcRenderer.invoke(CONNECTION_CHANNELS.GET_CONNECTION_PROVIDERS),
+        refreshProviders: () => ipcRenderer.invoke(CONNECTION_CHANNELS.REFRESH_CONNECTION_PROVIDERS),
         getSystemUsersForConnection: (connectionId: string) => ipcRenderer.invoke(DATAVERSE_CHANNELS.GET_SYSTEM_USERS_BY_CONNECTION, connectionId),
         searchSystemUsersForConnection: (connectionId: string, search?: string, nextLink?: string) =>
             ipcRenderer.invoke(DATAVERSE_CHANNELS.SEARCH_SYSTEM_USERS_BY_CONNECTION, connectionId, search, nextLink),
@@ -71,6 +85,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
     installTool: (packageName: string) => ipcRenderer.invoke(TOOL_CHANNELS.INSTALL_TOOL, packageName),
     uninstallTool: (packageName: string, toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.UNINSTALL_TOOL, packageName, toolId),
     getToolWebviewHtml: (packageName: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_WEBVIEW_HTML, packageName),
+    getToolIconSvg: (toolId: string, iconPath: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_ICON_SVG, toolId, iconPath),
     getToolContext: (packageName: string, connectionUrl?: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_CONTEXT, packageName, connectionUrl),
 
     // Tool Window Management (NEW - BrowserView based)
@@ -165,6 +180,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
     fetchRegistryTools: (options?: { forceRefresh?: boolean }) => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_REGISTRY_TOOLS, options),
     getRegistryIssues: () => ipcRenderer.invoke(TOOL_CHANNELS.GET_REGISTRY_ISSUES),
     fetchCommunityLinks: () => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_COMMUNITY_LINKS),
+    fetchSponsors: () => ipcRenderer.invoke(TOOL_CHANNELS.FETCH_SPONSORS),
     getKnownCapabilityTags: () => ipcRenderer.invoke(TOOL_CHANNELS.GET_KNOWN_CAPABILITY_TAGS),
     installToolFromRegistry: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.INSTALL_TOOL_FROM_REGISTRY, toolId),
     checkToolUpdates: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.CHECK_TOOL_UPDATES, toolId),
@@ -172,11 +188,13 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
     isToolUpdating: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.IS_TOOL_UPDATING, toolId),
     checkBetaPackage: (npmPackageName: string) => ipcRenderer.invoke(TOOL_CHANNELS.CHECK_BETA_PACKAGE, npmPackageName),
     installPrereleaseToolFromNpm: (npmPackageName: string) => ipcRenderer.invoke(TOOL_CHANNELS.INSTALL_PRERELEASE_TOOL, npmPackageName),
-    submitToolRating: (toolId: string, rating: number, comment?: string) => ipcRenderer.invoke(TOOL_CHANNELS.SUBMIT_TOOL_RATING, toolId, rating, comment),
+    submitToolRating: (toolId: string, rating: number, comment?: string, toolVersion?: string) => ipcRenderer.invoke(TOOL_CHANNELS.SUBMIT_TOOL_RATING, toolId, rating, comment, toolVersion),
+    getToolReviewContext: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_TOOL_REVIEW_CONTEXT, toolId),
     getMyToolRating: (toolId: string) => ipcRenderer.invoke(TOOL_CHANNELS.GET_MY_TOOL_RATING, toolId),
     fetchToolIdeas: () => ipcRenderer.invoke(TOOL_IDEA_CHANNELS.FETCH),
     submitToolIdea: (idea: unknown) => ipcRenderer.invoke(TOOL_IDEA_CHANNELS.SUBMIT, idea),
     upvoteToolIdea: (ideaId: string) => ipcRenderer.invoke(TOOL_IDEA_CHANNELS.UPVOTE, ideaId),
+    removeToolIdeaVote: (ideaId: string) => ipcRenderer.invoke(TOOL_IDEA_CHANNELS.REMOVE_VOTE, ideaId),
 
     // Tool Settings - Only for PPTB UI
     getToolSettings: (toolId: string) => ipcRenderer.invoke(SETTINGS_CHANNELS.GET_TOOL_SETTINGS, toolId),

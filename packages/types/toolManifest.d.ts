@@ -17,6 +17,12 @@ export interface ToolConnectionSlots {
     max?: never;
 }
 
+/** Discriminating package.json fields for a tool, which cannot also be an extension. */
+export interface ToolPackageKind {
+    pptbExtensionKind?: never;
+    pptbConnectionProviders?: never;
+}
+
 export interface ToolConnectionRange {
     slots?: never;
     /** Minimum number of connections required; defaults to 1. */
@@ -27,6 +33,12 @@ export interface ToolConnectionRange {
 
 /** Feature declarations supported in a tool package.json `features` object. */
 export interface ToolPackageFeatures {
+    /** Preferred API declarations. Omitted required defaults to false. Graph needs explicit delegated read scopes. */
+    apis?: {
+        pp?: { required?: boolean };
+        arm?: { required?: boolean };
+        graph?: { required?: boolean; scopes: string[] };
+    };
     /** Count/range supported products; defaults to Dataverse. Cannot be combined with slots. */
     connectionTypes?: Array<"dataverse" | "financeOperations">;
     /** Exact count from 0 to 10, a range, or one to ten explicit slot definitions. */
@@ -43,6 +55,9 @@ export interface ToolPackageFeatures {
     connectionRequirement?: "required" | "optional";
     /** Minimum ToolBox API version required by this tool. */
     minAPI?: string;
-    /** Restrict connection selection to connections enabled for the Power Platform API. */
+    /**
+     * Legacy Power Platform requirement hint. Does not block selection.
+     * @deprecated Use `apis.pp.required` instead. Retained for backward compatibility.
+     */
     enabledForPowerPlatformAPI?: boolean;
 }

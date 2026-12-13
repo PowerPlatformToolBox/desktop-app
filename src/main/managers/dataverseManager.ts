@@ -182,6 +182,11 @@ export class DataverseManager {
         }
 
         assertDataverseConnection(connection);
+        // Extension-provided connections: tokens are issued by the owning connection provider
+        if (connection.authenticationType === "external") {
+            const result = await this.connectionsManager.getExternalAccessToken(connectionId);
+            return { connection: result.connection, accessToken: result.accessToken };
+        }
 
         // Strategy 1: Interactive auth with MSAL account - use silent token acquisition
         // MSAL automatically handles token refresh if expired (no local server needed for refresh)
@@ -401,6 +406,7 @@ export class DataverseManager {
             principalobjectaccess: "principalobjectaccessset",
             webresource: "webresourceset",
             relationshipdefinition: "RelationshipDefinitions",
+            roleprivileges: "roleprivilegescollection"
         };
 
         const lowerName = entityLogicalName.toLowerCase();
@@ -2070,7 +2076,7 @@ export class DataverseManager {
             response.rawBody,
             responseContentType,
             validatedRequests.map((request) => request.contentId as string),
-            transaction,
+            transaction || validatedRequests.some((request) => request.changesetId !== undefined),
         );
         const batchHeaders = selectDataverseBatchResponseHeaders(response.headers);
         return Object.keys(batchHeaders).length > 0 ? results.map((result) => ({ ...result, batchHeaders })) : results;

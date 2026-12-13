@@ -1,24 +1,211 @@
-import { AccountInfo, ConfidentialClientApplication, INetworkModule, LogLevel, NetworkRequestOptions, NetworkResponse, PublicClientApplication } from "@azure/msal-node";
-import { BrowserWindow } from "electron";
-import { createHash } from "crypto";
+import {
+    AccountInfo,
+    ConfidentialClientApplication,
+    ICachePlugin,
+    INetworkModule,
+    LogLevel,
+    NetworkRequestOptions,
+    NetworkResponse,
+    PublicClientApplication,
+    TokenCacheContext,
+} from "@azure/msal-node";
+import { app, BrowserWindow } from "electron";
+import * as fs from "fs";
+import { createHash, randomBytes } from "crypto";
 import { buildFinanceOperationsUrl, financeOperationsHttp } from "../utils/financeOperationsHttp";
 import * as http from "http";
 import * as https from "https";
+import * as path from "path";
 import { EVENT_CHANNELS } from "../../common/ipc/channels";
 import { logError, logInfo, logWarn } from "../../common/logger";
 import { assertDataverseConnection, Connection, normalizeConnection } from "../../common/types";
 import { DATAVERSE_API_VERSION } from "../constants";
 import { BrowserManager } from "./browserManager";
+import { EncryptionManager } from "./encryptionManager";
 import type { ProxyManager } from "./proxyManager";
+import { azureError, isAzureError } from "../../common/azureApi";
 
 /**
  * Manages authentication for Power Platform connections
  */
 export class AuthManager {
+    private azureRenewals = new Map<string, Promise<string>>();
+    private azureInteractive = new Set<string>();
+
+    invalidateConnection(connectionId: string): void {
+        this.msalApps.delete(connectionId);
+        this.confidentialApps.delete(connectionId);
+        for (const key of this.azureRenewals.keys()) {
+            if (key.startsWith(`${connectionId}:`)) this.azureRenewals.delete(key);
+        }
+    }
+
+    async getAzureAccount(connection: Connection): Promise<{ accountId: string; tenantId?: string; displayName?: string } | null> {
+        if (connection.authenticationType === "clientSecret") {
+            return connection.clientId && connection.clientSecret && connection.tenantId ? { accountId: connection.clientId, tenantId: connection.tenantId } : null;
+        }
+        if (!connection.msalAccountId) return null;
+        const app = this.getMsalApp(connection.id, connection.clientId || "51f81489-12ee-4a9e-aaae-a2591f45987d", connection.tenantId || "organizations");
+        const accounts = await app.getTokenCache().getAllAccounts();
+        const account = accounts.find((candidate) => candidate.homeAccountId === connection.msalAccountId);
+        return account ? { accountId: account.homeAccountId, tenantId: account.tenantId, displayName: account.name || account.username } : null;
+    }
+
+    async acquireAzureToken(connection: Connection, scopes: string[], interactive: boolean, forceRefresh: boolean, signal: AbortSignal, claims?: string): Promise<string> {
+        signal.throwIfAborted();
+        const key = `${connection.id}:${JSON.stringify(scopes)}:${forceRefresh}:${claims ?? ""}`;
+        if (!interactive && this.azureRenewals.has(key)) return this.azureRenewals.get(key)!;
+        const acquire = async (): Promise<string> => {
+            try {
+                if (connection.authenticationType === "clientSecret") {
+                    if (!connection.clientId || !connection.clientSecret || !connection.tenantId) throw azureError("notConfigured", "Configure the connection's client ID, secret and tenant.");
+                    const app = this.getConfidentialApp(connection.id, connection.clientId, connection.clientSecret, connection.tenantId);
+                    const result = await app.acquireTokenByClientCredential({
+                        scopes: [scopes[0].startsWith("https://graph.microsoft.com/") ? "https://graph.microsoft.com/.default" : "https://management.azure.com/.default"],
+                        skipCache: forceRefresh,
+                        ...(claims ? { claims } : {}),
+                    });
+                    if (!result?.accessToken) throw azureError("authenticationFailed", "Application authentication returned no access token.");
+                    return result.accessToken;
+                }
+                if (connection.authenticationType !== "interactive" && connection.authenticationType !== "usernamePassword") {
+                    throw azureError("notConfigured", "Parse the connection string and authenticate the Dataverse connection first.");
+                }
+                const app = this.getMsalApp(connection.id, connection.clientId || "51f81489-12ee-4a9e-aaae-a2591f45987d", connection.tenantId || "organizations");
+                const accounts = await app.getTokenCache().getAllAccounts();
+                const account = accounts.find((candidate) => candidate.homeAccountId === connection.msalAccountId);
+                if (!account) throw azureError("notConnected", "Reconnect this Dataverse connection first to establish its account.");
+                try {
+                    const result = await app.acquireTokenSilent({
+                        account,
+                        scopes,
+                        authority: `https://login.microsoftonline.com/${account.tenantId}`,
+                        forceRefresh: forceRefresh || !!claims,
+                        ...(claims ? { claims } : {}),
+                    });
+                    return result.accessToken;
+                } catch (error) {
+                    if (!interactive || !this.isInteractionRequiredError(error)) throw error;
+                    signal.throwIfAborted();
+                    return await this.authenticateAzureInteractive(connection, app, account, scopes, signal, claims);
+                }
+            } catch (error) {
+                if (interactive && signal.aborted) throw signal.reason;
+                if (isAzureError(error)) throw error;
+                if (this.isInteractionRequiredError(error)) throw azureError("interactionRequired", "Additional consent, MFA or Conditional Access requires explicit authentication.");
+                logWarn("Additional Azure API authentication failed");
+                throw azureError("authenticationFailed", "Could not authenticate to the selected API. Verify application permissions, tenant consent and connection credentials.");
+            }
+        };
+        const result = acquire();
+        if (interactive) return result;
+        this.azureRenewals.set(key, result);
+        try {
+            return await result;
+        } finally {
+            if (this.azureRenewals.get(key) === result) this.azureRenewals.delete(key);
+        }
+    }
+
+    private async authenticateAzureInteractive(connection: Connection, app: PublicClientApplication, account: AccountInfo, scopes: string[], signal: AbortSignal, claims?: string): Promise<string> {
+        if (this.azureInteractive.has(connection.id)) throw azureError("limitExceeded", "Authentication is already in progress for this connection.");
+        this.azureInteractive.add(connection.id);
+        try {
+            return await new Promise<string>((resolve, reject) => {
+                const verifier = randomBytes(32).toString("base64url");
+                const state = randomBytes(32).toString("base64url");
+                let finished = false;
+                let exchanging = false;
+                const finish = (error?: unknown, token?: string) => {
+                    if (finished) return;
+                    finished = true;
+                    clearTimeout(timer);
+                    signal.removeEventListener("abort", abort);
+                    server.close();
+                    server.closeAllConnections();
+                    if (error) reject(error);
+                    else resolve(token!);
+                };
+                const abort = () => finish(signal.reason);
+                const server = http.createServer(async (req, res) => {
+                    let url: URL;
+                    try {
+                        url = new URL(req.url || "/", "http://localhost");
+                    } catch {
+                        logWarn("Rejected malformed Azure authentication callback");
+                        res.writeHead(400).end("Invalid authentication callback.");
+                        return;
+                    }
+                    if (req.method !== "GET" || url.pathname !== "/" || url.searchParams.get("state") !== state || exchanging) {
+                        res.writeHead(400).end("Invalid authentication callback.");
+                        return;
+                    }
+                    const code = url.searchParams.get("code");
+                    if (!code || url.searchParams.has("error")) {
+                        res.once("finish", () => finish(azureError("authenticationFailed", "Sign-in or consent was declined.")));
+                        res.writeHead(400).end("Authentication was not completed. Return to Power Platform ToolBox.");
+                        return;
+                    }
+                    exchanging = true;
+                    try {
+                        const address = server.address();
+                        if (!address || typeof address === "string") throw new Error("No loopback listener");
+                        const result = await app.acquireTokenByCode({
+                            code,
+                            scopes,
+                            authority: `https://login.microsoftonline.com/${account.tenantId}`,
+                            redirectUri: `http://localhost:${address.port}`,
+                            codeVerifier: verifier,
+                        });
+                        if (finished) return;
+                        if (result.account?.homeAccountId !== account.homeAccountId || result.account?.tenantId !== account.tenantId) {
+                            throw azureError("authenticationFailed", "Use the same account and tenant as the Dataverse connection. Reconnect Dataverse to switch identity.");
+                        }
+                        res.once("finish", () => finish(undefined, result.accessToken));
+                        res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end("Authentication completed. Return to Power Platform ToolBox.");
+                    } catch (error) {
+                        res.once("finish", () => finish(isAzureError(error) ? error : azureError("authenticationFailed", "Unable to complete Azure API authentication.")));
+                        res.writeHead(400).end("Authentication failed. Return to Power Platform ToolBox.");
+                    }
+                });
+                const timer = setTimeout(() => finish(azureError("timeout", "Azure authentication timed out.")), AuthManager.AUTH_TIMEOUT_MS);
+                server.on("error", () => finish(azureError("networkError", "Unable to open the local authentication listener.")));
+                signal.addEventListener("abort", abort, { once: true });
+                if (signal.aborted) {
+                    abort();
+                    return;
+                }
+                server.listen(0, "localhost", () => {
+                    const address = server.address();
+                    if (!address || typeof address === "string" || finished) return;
+                    void app
+                        .getAuthCodeUrl({
+                            scopes,
+                            authority: `https://login.microsoftonline.com/${account.tenantId}`,
+                            redirectUri: `http://localhost:${address.port}`,
+                            codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
+                            codeChallengeMethod: "S256",
+                            state,
+                            loginHint: account.username,
+                            prompt: "select_account",
+                            ...(claims ? { claims } : {}),
+                        })
+                        .then((url) => {
+                            if (!finished) return this.browserManager.openBrowserWithProfile(url, connection);
+                        })
+                        .catch(() => finish(azureError("authenticationFailed", "Unable to open Azure sign-in in the configured browser.")));
+                });
+            });
+        } finally {
+            this.azureInteractive.delete(connection.id);
+        }
+    }
     // MSAL instances per connection (isolated by connection ID)
     private msalApps: Map<string, PublicClientApplication> = new Map();
     // Confidential client instances per connection (isolated by connection ID)
     private confidentialApps: Map<string, ConfidentialClientApplication> = new Map();
+    // Used to encrypt the persisted token cache for extension connection providers (see createCachePlugin)
+    private readonly encryptionManager = new EncryptionManager();
     private activeServer: http.Server | null = null;
     private activeServerTimeout: NodeJS.Timeout | null = null;
     private activePort: number | null = null;
@@ -131,9 +318,63 @@ export class AuthManager {
         }
     }
 
-    /** Keep account caches isolated by connection and app/tenant configuration. */
-    private getMsalApp(connectionId: string, clientId: string, tenantId: string): PublicClientApplication {
-        const key = `${connectionId}:${tenantId}:${clientId}`;
+    /**
+     * Directory used to persist encrypted MSAL token caches across app restarts (see createCachePlugin).
+     */
+    private getMsalCacheDirectory(): string {
+        return path.join(app.getPath("userData"), "msal-cache");
+    }
+
+    /**
+     * Build a disk-backed, encrypted MSAL cache plugin for the given cache key.
+     *
+     * The serialized MSAL cache (which includes refresh tokens) is encrypted at rest with
+     * EncryptionManager (OS-level DPAPI/Keychain via Electron's safeStorage), the same mechanism
+     * already used for stored connection secrets. This lets acquireTokenSilent succeed across app
+     * restarts - avoiding a repeat interactive browser login - without ever writing a usable token
+     * to disk in plaintext. If encryption isn't available on this platform, no plugin is created and
+     * the cache falls back to in-memory only (today's behaviour).
+     */
+    private createCachePlugin(cacheKey: string): ICachePlugin {
+        const fileName = cacheKey.replace(/[^a-zA-Z0-9_-]/g, "_");
+        const filePath = path.join(this.getMsalCacheDirectory(), `${fileName}.cache`);
+
+        return {
+            beforeCacheAccess: async (cacheContext: TokenCacheContext) => {
+                try {
+                    const encrypted = await fs.promises.readFile(filePath, "utf8");
+                    const decrypted = this.encryptionManager.decrypt(encrypted);
+                    if (decrypted) cacheContext.tokenCache.deserialize(decrypted);
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                        logWarn(`[AuthManager] Failed to read persisted token cache, starting with an empty cache: ${(error as Error).message}`);
+                    }
+                }
+            },
+            afterCacheAccess: async (cacheContext: TokenCacheContext) => {
+                if (!cacheContext.cacheHasChanged) return;
+                try {
+                    await fs.promises.mkdir(this.getMsalCacheDirectory(), { recursive: true });
+                    const encrypted = this.encryptionManager.encrypt(cacheContext.tokenCache.serialize());
+                    await fs.promises.writeFile(filePath, encrypted, { mode: 0o600 });
+                } catch (error) {
+                    logWarn(`[AuthManager] Failed to persist token cache: ${(error as Error).message}`);
+                }
+            },
+        };
+    }
+
+    /**
+     * Get or create MSAL instance for a given connection
+     * Uses connection ID to ensure each connection has its own isolated MSAL instance
+     * This prevents account cache collisions when testing with multiple users
+     *
+     * @param persist When true and encryption is available, the token cache is persisted to disk
+     * (encrypted) so a cached account can be reused across app restarts instead of always prompting
+     * interactively. Used for extension connection providers, which otherwise re-prompt on every launch.
+     */
+    private getMsalApp(connectionId: string, clientId: string, tenantId: string, persist = false): PublicClientApplication {
+        const key = persist ? connectionId : `${connectionId}:${tenantId}:${clientId}`;
 
         if (!this.msalApps.has(key)) {
             const msalConfig = {
@@ -151,10 +392,13 @@ export class AuthManager {
                         logLevel: LogLevel.Warning,
                     },
                 },
-                cache: {
-                    // MSAL will use in-memory cache by default
-                    // This cache persists for the lifetime of the app process
-                },
+                cache:
+                    persist && this.encryptionManager.isEncryptionAvailable()
+                        ? { cachePlugin: this.createCachePlugin(key) }
+                        : {
+                              // MSAL will use in-memory cache by default
+                              // This cache persists for the lifetime of the app process
+                          },
             };
 
             this.msalApps.set(key, new PublicClientApplication(msalConfig));
@@ -623,8 +867,11 @@ export class AuthManager {
      * Test connection by verifying the URL and attempting a simple authenticated request
      */
     async testConnection(connection: Connection): Promise<boolean> {
-        connection = normalizeConnection(connection);
         try {
+            if (connection.authenticationType === "external") {
+                throw new Error("Connections provided by extensions are managed by their provider and cannot be tested here.");
+            }
+            connection = normalizeConnection(connection);
             // First, validate the URL format
             if (!connection.url || !connection.url.startsWith("https://")) {
                 throw new Error("Invalid URL format. URL must start with https://");
@@ -958,6 +1205,49 @@ export class AuthManager {
     }
 
     /**
+     * Acquire a Microsoft Entra ID token on behalf of an extension connection provider.
+     * MSAL instances are isolated per provider and app registration. Silent acquisition is tried
+     * first; an interactive browser login is used when no cached account can satisfy the request.
+     *
+     * The token cache is persisted to disk (encrypted) so a previously signed-in account survives
+     * app restarts, meaning providers only need to re-prompt interactively once a cached refresh
+     * token actually expires or is revoked, rather than on every launch.
+     */
+    async acquireEntraTokenForProvider(
+        providerId: string,
+        request: { clientId: string; tenantId?: string; scopes: string[]; loginHint?: string; forceInteractive?: boolean },
+    ): Promise<{ accessToken: string; expiresOn: Date; username?: string }> {
+        const tenantId = request.tenantId || "organizations";
+        const msalApp = this.getMsalApp(`provider:${providerId}:${request.clientId}:${tenantId}`, request.clientId, tenantId, true);
+
+        if (!request.forceInteractive) {
+            const accounts = await msalApp.getTokenCache().getAllAccounts();
+            const account = (request.loginHint && accounts.find((acc) => acc.username.toLowerCase() === request.loginHint!.toLowerCase())) || accounts[0];
+            if (account) {
+                try {
+                    const response = await msalApp.acquireTokenSilent({ account, scopes: request.scopes });
+                    return {
+                        accessToken: response.accessToken,
+                        expiresOn: response.expiresOn || new Date(Date.now() + 3600 * 1000),
+                        username: response.account?.username,
+                    };
+                } catch (error) {
+                    logInfo(`[AuthManager] Silent token acquisition for provider ${providerId} failed; starting interactive login`);
+                }
+            }
+        }
+
+        const port = await this.findAvailablePort();
+        const redirectUri = `http://localhost:${port}`;
+        const authCodeUrl = await msalApp.getAuthCodeUrl({ scopes: request.scopes, redirectUri, loginHint: request.loginHint });
+        // The default system browser is used; provider connections have no browser profile settings
+        const browserContext = { id: `provider:${providerId}`, name: providerId, url: "", environment: "Production", authenticationType: "external", createdAt: "" } as Connection;
+        const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, request.scopes, redirectUri, msalApp);
+        const account = authResult.msalAccountId ? await msalApp.getTokenCache().getAccountByHomeId(authResult.msalAccountId) : null;
+        return { accessToken: authResult.accessToken, expiresOn: authResult.expiresOn, username: account?.username };
+    }
+
+    /**
      * Cleanup method to clear all MSAL instances when the app is closing
      * This ensures a clean state on next app launch
      */
@@ -965,5 +1255,6 @@ export class AuthManager {
         logInfo("[AuthManager] Cleaning up MSAL instances");
         this.msalApps.clear();
         this.confidentialApps.clear();
+        this.azureRenewals.clear();
     }
 }

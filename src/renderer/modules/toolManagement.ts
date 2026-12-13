@@ -21,6 +21,7 @@ import {
 } from "../constants";
 import type { OpenTool, SessionData } from "../types/index";
 import { getConnectionSlotSquarePresentation, getEmptyConnectionSlotPresentation } from "../utils/connectionSlotStatus";
+import { getConnectionPickerApiRequirements } from "../utils/connectionApis";
 import { authenticateRestoredSlots, copyConnectionSlots, revalidateSavedConnectionSlots } from "../utils/sessionConnectionSlots";
 import { getUnsupportedRequirement, getUnsupportedToolMessage } from "../utils/toolCompatibility";
 import { openSelectConnectionModal, openSelectMultiConnectionModal } from "./connectionManagement";
@@ -150,9 +151,8 @@ async function changeToolConnectionForInstance(instanceId: string): Promise<void
     }
 
     const connectionSlots = resolveConnectionSlots(targetTool.tool.features);
-    const requirePowerPlatformApi = targetTool.tool.features?.enabledForPowerPlatformAPI === true;
-
     try {
+        const requirePowerPlatformApi = getConnectionPickerApiRequirements(targetTool.tool.features);
         if (connectionSlots.max > 1) {
             const result = await openSelectMultiConnectionModal(
                 {
@@ -460,7 +460,7 @@ export async function launchTool(toolId: string, options?: LaunchToolOptions): P
                             connectionTypes: resolveSupportedConnectionTypes(tool.features),
                             slots: connectionSlots.explicit ? connectionSlots.slots : undefined,
                         },
-                        tool.features?.enabledForPowerPlatformAPI === true,
+                        getConnectionPickerApiRequirements(tool.features),
                     );
                     connectionIds = result.connectionIds.slice(0, connectionSlots.max);
                     primaryConnectionId = connectionIds[0] ?? null;
@@ -489,7 +489,7 @@ export async function launchTool(toolId: string, options?: LaunchToolOptions): P
                     const { connectionId: selectedConnectionId, impersonationUser } = await openSelectConnectionModal(
                         null,
                         tool.name,
-                        tool.features?.enabledForPowerPlatformAPI === true,
+                        getConnectionPickerApiRequirements(tool.features),
                         false,
                         connectionSlots.slots[0].connectionTypes,
                         connectionSlots.explicit ? connectionSlots.slots[0].label : undefined,
@@ -1483,10 +1483,10 @@ export async function updateActiveToolConnectionStatus(): Promise<void> {
 
     if (slotSquaresElement) slotSquaresElement.replaceChildren();
 
-    if (!activeToolId) {
-        // No active tool, show "Not Connected"
-        statusElement.hidden = false;
-        statusElement.textContent = "Not Connected";
+    const activeTool = activeToolId ? openTools.get(activeToolId) : undefined;
+    if (!activeTool || activeTool.isDetailTab || document.getElementById("home-view")?.classList.contains("active")) {
+        statusElement.hidden = true;
+        statusElement.textContent = "";
         statusElement.className = "connection-status";
         statusElement.style.color = "";
         statusElement.style.backgroundColor = "";
@@ -1494,9 +1494,6 @@ export async function updateActiveToolConnectionStatus(): Promise<void> {
         updateToolPanelBorder(null);
         return;
     }
-
-    const activeTool = openTools.get(activeToolId);
-    if (!activeTool) return;
 
     const slots = resolveConnectionSlots(activeTool.tool.features);
     statusElement.hidden = slots.max === 0;
@@ -1510,6 +1507,7 @@ export async function updateActiveToolConnectionStatus(): Promise<void> {
     }
 
     const connections = await window.toolboxAPI.connections.getAll();
+    if (openTools.get(activeToolId ?? "") !== activeTool || document.getElementById("home-view")?.classList.contains("active")) return;
     const toolConnectionId = activeTool.connectionId;
     const toolConnection = toolConnectionId ? connections.find((connection: Connection) => connection.id === toolConnectionId) : null;
     const toolConnectionSlots = activeTool.connectionIds ?? [activeTool.connectionId, activeTool.secondaryConnectionId];
@@ -1660,7 +1658,7 @@ async function openConnectionSlotPicker(instanceId: string, slotIndex: number): 
         const result = await openSelectConnectionModal(
             currentConnectionId,
             tool.tool.name,
-            tool.tool.features?.enabledForPowerPlatformAPI === true,
+            getConnectionPickerApiRequirements(tool.tool.features),
             Boolean(currentConnectionId) && (!requirements.explicit || !slot.required),
             slot.connectionTypes,
             requirements.explicit ? slot.label : undefined,
@@ -1983,7 +1981,7 @@ export async function openToolSecondaryConnectionModal(): Promise<void> {
         } = await openSelectConnectionModal(
             activeTool.secondaryConnectionId,
             activeTool.tool?.name,
-            activeTool.tool.features?.enabledForPowerPlatformAPI === true,
+            getConnectionPickerApiRequirements(activeTool.tool.features),
             Boolean(activeTool.secondaryConnectionId) && (!resolveConnectionSlots(activeTool.tool.features).explicit || !resolveConnectionSlots(activeTool.tool.features).slots[1].required),
             connectionSlotFeatures(activeTool.tool.features, 1).connectionTypes,
             resolveConnectionSlots(activeTool.tool.features).explicit ? resolveConnectionSlots(activeTool.tool.features).slots[1].label : undefined,
@@ -2173,7 +2171,7 @@ export function initializeInvocationConnectionsPrompt(): void {
                     connectionTypes: resolveSupportedConnectionTypes(features),
                     slots: resolveConnectionSlots(features).explicit ? resolveConnectionSlots(features).slots : undefined,
                 },
-                features?.enabledForPowerPlatformAPI === true,
+                getConnectionPickerApiRequirements(features),
             );
             const connectionIds = [...result.connectionIds];
             if (!resolveConnectionSlots(features).explicit && !connectionIds[0] && inheritedConnectionIds[0]) connectionIds[0] = inheritedConnectionIds[0];

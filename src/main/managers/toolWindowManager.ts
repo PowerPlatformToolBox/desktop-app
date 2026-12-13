@@ -5,7 +5,7 @@ import { assertConnectionCompatible, validateConnectionAssignments } from "../..
 import { EVENT_CHANNELS, TOOL_WINDOW_CHANNELS } from "../../common/ipc/channels";
 import { logError, logInfo, logWarn } from "../../common/logger";
 import { addConnectionSlotsBreadcrumb, captureException } from "../../common/sentryHelper";
-import { assertDataverseConnection, LastUsedToolConnectionInfo, Tool, type ToolFeatures } from "../../common/types";
+import { assertDataverseConnection, LastUsedToolConnectionInfo, ProviderAuthenticateToolContext, Tool, type ToolFeatures } from "../../common/types";
 import type { DataverseUser } from "../../common/types/dataverse";
 import { ToolBoxEvent } from "../../common/types/events";
 import type { LoadedToolIdentity } from "../utils/nativeWorkerIdentity";
@@ -39,6 +39,11 @@ interface InvocationContextMetadata {
  * - Clean tool switching by showing/hiding BrowserViews
  */
 export class ToolWindowManager {
+    private connectionChangedHandler?: (webContentsId: number) => void;
+
+    setConnectionChangedHandler(handler: (webContentsId: number) => void): void {
+        this.connectionChangedHandler = handler;
+    }
     private mainWindow: BrowserWindow;
     private browserviewProtocolManager: BrowserviewProtocolManager;
     private connectionsManager: ConnectionsManager;
@@ -1009,7 +1014,8 @@ export class ToolWindowManager {
                     title: "Tool closure blocked",
                     message: `${toolName} is preventing closure.`,
                     detail: "This tool needs to complete an operation. Are you sure you want to close it?",
-                    buttons: ["Cancel", "Ignore & Close"],
+                    buttons: ["Cancel", "Ignore && Close"],
+                    normalizeAccessKeys: true,
                     defaultId: 0,
                     cancelId: 0,
                     noLink: true,
@@ -1097,6 +1103,21 @@ export class ToolWindowManager {
         return null;
     }
 
+    /**
+     * Identity of the tool instance currently assigned this connection, for connection providers
+     * that want to log or restrict access per tool. If several open tool instances share the
+     * connection, the first match is returned; callers should treat this as best-effort.
+     */
+    getProviderToolContextByConnectionId(connectionId: string): ProviderAuthenticateToolContext | null {
+        for (const [instanceId, connectionInfo] of this.toolConnectionInfo.entries()) {
+            if (!connectionInfo.connectionIds.includes(connectionId)) continue;
+            const identity = this.loadedToolIdentities.get(instanceId);
+            if (!identity) continue;
+            return { toolId: identity.toolId, toolName: identity.toolName, toolVersion: identity.toolVersion, instanceId };
+        }
+        return null;
+    }
+
     getConnectionDeletionBlocker(connectionId: string): string | null {
         const usingToolNames = Array.from(this.toolConnectionInfo.entries())
             .filter(([, connectionInfo]) => connectionInfo.connectionIds.includes(connectionId))
@@ -1104,6 +1125,27 @@ export class ToolWindowManager {
         const uniqueToolNames = Array.from(new Set(usingToolNames));
         if (uniqueToolNames.length === 0) return null;
         return `Cannot delete this connection because it is assigned to open tools: ${uniqueToolNames.join(", ")}. Close those tools or remove the connection from them first.`;
+    }
+
+    async removeUnavailableConnections(connectionIds: ReadonlySet<string>): Promise<void> {
+        for (const [instanceId, info] of this.toolConnectionInfo.entries()) {
+            if (!info.connectionIds.some((id) => id !== null && connectionIds.has(id))) continue;
+            this.applyToolConnections(
+                instanceId,
+                info.connectionIds.map((id) => (id && connectionIds.has(id) ? null : id)),
+            );
+        }
+    }
+
+    async removeExtensionConnections(extensionId: string): Promise<void> {
+        const prefix = `ext:${extensionId}/`;
+        const ids = new Set<string>();
+        for (const info of this.toolConnectionInfo.values()) {
+            for (const id of info.connectionIds) {
+                if (id?.startsWith(prefix)) ids.add(id);
+            }
+        }
+        await this.removeUnavailableConnections(ids);
     }
 
     getImpersonatedUserByWebContents(webContentsId: number, connectionTarget: ConnectionTarget = "primary"): DataverseUser | null {
@@ -1416,7 +1458,17 @@ export class ToolWindowManager {
         const requirements = resolveConnectionRequirements(features);
         // Match count/range launch bounds; explicit contracts reject excess slots.
         connectionIds = this.validateConnectionCompatibility(requirements.explicit ? connectionIds : connectionIds.slice(0, requirements.max), features);
+        this.applyToolConnections(instanceId, connectionIds);
+    }
+
+    private applyToolConnections(instanceId: string, connectionIds: ConnectionIds): void {
+        const toolView = this.toolViews.get(instanceId);
+        if (!toolView || toolView.webContents.isDestroyed()) return;
+
         const previous = this.toolConnectionInfo.get(instanceId);
+        if (previous?.connectionIds.length !== connectionIds.length || previous?.connectionIds.some((id, index) => id !== connectionIds[index])) {
+            this.connectionChangedHandler?.(toolView.webContents.id);
+        }
         const impersonatedUsers = [...(previous?.impersonatedUsers ?? [])];
         connectionIds.forEach((connectionId, index) => {
             if (previous?.connectionIds[index] !== connectionId) impersonatedUsers[index] = null;
@@ -1539,7 +1591,8 @@ export class ToolWindowManager {
             title: "App closure blocked",
             message: "One or more tools are preventing app closure.",
             detail: `${toolNames.length > 0 ? `Tools: ${toolNames.join(", ")}.\n\n` : ""}Close anyway?`,
-            buttons: ["Cancel", "Ignore & Close"],
+            buttons: ["Cancel", "Ignore && Close"],
+            normalizeAccessKeys: true,
             defaultId: 0,
             cancelId: 0,
             noLink: true,

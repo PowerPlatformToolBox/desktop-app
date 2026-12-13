@@ -33,6 +33,7 @@ import { initializeDataverseHeaderConsentModal } from "./consent/dataverseHeader
 import { initializeNativeWorkerConsentModal } from "./consent/nativeWorkerConsentModal";
 import { openSentryConsentModal } from "./consent/sentryConsentModal";
 import { initializeGlobalSearch } from "./globalSearchManagement";
+import { initializeExtensions, loadExtensions } from "./extensionsManagement";
 import { updateMcpActivityStatus } from "./mcpServerStatus";
 import { loadHomepageData, setupHomepageActions } from "./homepageManagement";
 import { clearMarketplaceDropdownFilters, handleProtocolInstallToolRequest, loadMarketplace, loadToolsLibrary } from "./marketplaceManagement";
@@ -48,6 +49,7 @@ import { handleTerminalClosed, handleTerminalCommandCompleted, handleTerminalCre
 import { applyDebugMenuVisibility, applyTerminalFont, applyTheme } from "./themeManagement";
 import { initializeTitlebar } from "./titlebarManagement";
 import { openToolIdeasModal } from "./toolIdeasModal";
+import { openIdeasTab } from "./ideasManagement";
 import {
     applyAppearanceSettings,
     closeAllTools,
@@ -61,7 +63,7 @@ import {
     setupKeyboardShortcuts,
     showHomePage,
 } from "./toolManagement";
-import { clearInstalledToolsDropdownFilters, loadSidebarTools, updateAllToolsFromSidebar } from "./toolsSidebarManagement";
+import { clearInstalledToolsDropdownFilters, dismissBulkUpdateStatus, loadSidebarTools, retryFailedToolUpdatesFromSidebar, updateAllToolsFromSidebar } from "./toolsSidebarManagement";
 
 /**
  * Initialize the application
@@ -74,6 +76,12 @@ export async function initializeApplication(): Promise<void> {
         // This must be the very first IPC call so the cleanup happens before session restore.
         window.api.send(TOOL_WINDOW_CHANNELS.RENDERER_INITIALIZED);
         initializeTitlebar();
+
+        // Register toolbox event listeners (connection/tool updates, terminal output, etc.) as early
+        // as possible. The main process can start emitting events (e.g. connection provider registration
+        // completing) as soon as the app is ready, which can race ahead of renderer initialization; events
+        // sent before this listener is registered are lost (ipcRenderer does not replay missed messages).
+        setupToolboxEventListeners();
 
         initializeBrowserWindowModals();
         window.api.on("open-suggest-tool-modal", () => {
@@ -113,6 +121,7 @@ export async function initializeApplication(): Promise<void> {
 
         // Set up Activity Bar navigation
         setupActivityBar();
+        initializeExtensions();
 
         // Set up toolbar buttons
         setupToolbarButtons();
@@ -195,9 +204,6 @@ export async function initializeApplication(): Promise<void> {
         // Set up IPC listeners for authentication dialogs
         setupAuthenticationListeners();
 
-        // Set up toolbox event listeners
-        setupToolboxEventListeners();
-
         // Set up filter dropdown toggles for VSCode-style UI
         setupFilterDropdownToggles();
 
@@ -267,6 +273,9 @@ export async function initializeApplication(): Promise<void> {
  * Set up Activity Bar navigation
  */
 function setupActivityBar(): void {
+    document.getElementById("ideas-activity-btn")?.addEventListener("click", () => {
+        openIdeasTab().catch((error) => logError(error instanceof Error ? error : new Error(String(error))));
+    });
     const activityItems = document.querySelectorAll(".activity-item");
     activityItems.forEach((item) => {
         item.addEventListener("click", () => {
@@ -354,6 +363,12 @@ function setupSidebarButtons(): void {
             });
         });
     }
+    document.getElementById("sidebar-bulk-update-retry")?.addEventListener("click", () => {
+        retryFailedToolUpdatesFromSidebar().catch((error) => {
+            logError(error instanceof Error ? error : new Error(String(error)));
+        });
+    });
+    document.getElementById("sidebar-bulk-update-dismiss")?.addEventListener("click", dismissBulkUpdateStatus);
 
     // Sidebar add connection button
     const sidebarAddConnectionBtn = document.getElementById("sidebar-add-connection-btn");
@@ -814,6 +829,7 @@ function setupToolboxEventListeners(): void {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     window.toolboxAPI.events.on((event: any, payload: any) => {
         logInfo("ToolBox Event:", { payload });
+        if (payload.event === ToolBoxEvent.CONNECTION_UPDATED && payload.data?.providerId) void loadExtensions();
 
         if (payload.event === "menu:launch-tool") {
             const toolId = typeof payload.data?.toolId === "string" ? payload.data.toolId : null;
