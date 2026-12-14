@@ -315,6 +315,7 @@ This applies to all four download paths:
 
 ### Sign-in behavior
 
+- Entra authentication is only accepted for HTTPS Azure Blob Storage URLs (public, US Government, and China clouds), including when settings are imported or edited outside the UI.
 - Background registry and catalog loads only attempt **silent** token acquisition. When an interactive sign-in is needed, the marketplace shows a banner naming the source with a **Sign in** button; the browser only opens when the user selects it.
 - The signed-in account is persisted (encrypted) per source, so subsequent loads are silent.
 - The Extensions → Browse view shares the same source sign-in: signing in from the Marketplace banner also authenticates the extension catalog and extension downloads.

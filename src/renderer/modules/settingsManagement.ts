@@ -6,6 +6,7 @@
 import { logError } from "../../common/logger";
 import { buildPreviewFeatureFlags, isValidColorBorderThickness, type MarketplaceSource, type NuGetFeed, type ProxySettings } from "../../common/types";
 import { normalizeTelemetryConsent } from "../../common/telemetryConsent";
+import { isEntraAuthCapableMarketplaceUrl } from "../../common/utils/marketplace";
 import {
     DEFAULT_CATEGORY_COLOR_THICKNESS,
     DEFAULT_ENVIRONMENT_COLOR_THICKNESS,
@@ -97,18 +98,6 @@ function renderSentryTelemetrySettingsRow(): string {
             </div>
         </div>
     `;
-}
-
-/**
- * Entra marketplace authentication answers Azure Storage bearer challenges, so the auth fields are
- * only relevant (and shown) for registry URLs hosted on an Azure Blob Storage endpoint.
- */
-function isEntraAuthCapableMarketplaceUrl(url: string): boolean {
-    try {
-        return /\.blob\.core\.(windows\.net|usgovcloudapi\.net|chinacloudapi\.cn)$/i.test(new URL(url.trim()).hostname);
-    } catch {
-        return false;
-    }
 }
 
 function renderMarketplaceSourceRow(source: Partial<MarketplaceSource> & { id: string }): string {

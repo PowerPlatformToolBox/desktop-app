@@ -19,6 +19,7 @@ import {
 } from "../../common/types";
 import { buildPreviewFeatureFlags, isValidColorBorderThickness, MAX_COLOR_BORDER_THICKNESS, MIN_COLOR_BORDER_THICKNESS } from "../../common/types/settings";
 import { AZURE_BLOB_BASE_URL } from "../constants";
+import { isEntraAuthCapableMarketplaceUrl } from "../../common/utils/marketplace";
 import { EncryptionManager } from "./encryptionManager";
 
 /**
@@ -140,7 +141,7 @@ export class SettingsManager {
                 id: source.id || `marketplace-${index + 1}`,
                 type,
                 enabled: typeof source.enabled === "boolean" ? source.enabled : source.type === "builtin" ? true : false,
-                auth: type === "private" ? this.normalizeMarketplaceSourceAuth(source.auth) : undefined,
+                auth: type === "private" ? this.normalizeMarketplaceSourceAuth(source.auth, source.url) : undefined,
             };
         });
 
@@ -154,9 +155,9 @@ export class SettingsManager {
     }
 
     /** Keep only well-formed Entra auth configurations; anything else means the source is unauthenticated. */
-    private normalizeMarketplaceSourceAuth(auth: MarketplaceSource["auth"]): MarketplaceSource["auth"] {
+    private normalizeMarketplaceSourceAuth(auth: MarketplaceSource["auth"], url: string): MarketplaceSource["auth"] {
         const clientId = typeof auth?.clientId === "string" ? auth.clientId.trim() : "";
-        if (auth?.type !== "entra" || !clientId) {
+        if (auth?.type !== "entra" || !clientId || !isEntraAuthCapableMarketplaceUrl(url)) {
             return undefined;
         }
         const tenantId = typeof auth.tenantId === "string" ? auth.tenantId.trim() : "";
