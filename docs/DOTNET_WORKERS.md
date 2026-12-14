@@ -326,7 +326,8 @@ Registered feeds support three access modes:
 - **Username + token (Basic)** — a personal access token or password for hosts
   such as GitHub Packages, Artifactory, Nexus, ProGet, GitLab or MyGet. The
   secret is stored encrypted with the OS keychain/DPAPI (`safeStorage`) and sent
-  only as `Authorization: Basic` over HTTPS.
+  only as `Authorization: Basic` over HTTPS. Changing a registered feed's URL
+  discards its saved secret; enter a new token for the changed URL.
 
 For custom feeds PPTB first fetches the feed's service index to resolve its
 `PackageBaseAddress/3.0.0` resource, then downloads the exact `.nupkg` from the

@@ -250,6 +250,29 @@ describe("SettingsManager", () => {
             manager.setSetting("nugetFeeds", [stored]);
             expect(manager.decryptNuGetFeedPassword(manager.getNuGetFeeds()[0])).toBe("secret-pat");
         });
+
+        it.each(["setSetting", "updateUserSettings"] as const)("drops saved credentials on a feed URL change via %s", (method) => {
+            const url = "https://feed.example/original/index.json";
+            manager.setSetting("nugetFeeds", [{ id: "feed", url, auth: { type: "basic", password: "secret-pat" } }]);
+            const stored = manager.getNuGetFeeds()[0];
+            const changed = [{ ...stored, url: "https://other.example/new/index.json" }];
+            if (method === "setSetting") manager.setSetting("nugetFeeds", changed);
+            else manager.updateUserSettings({ nugetFeeds: changed });
+            expect(manager.getNuGetFeeds()[0].auth).toBeUndefined();
+        });
+
+        it("drops saved credentials when the feed path changes on the same host", () => {
+            manager.setSetting("nugetFeeds", [{ id: "feed", url: "https://feed.example/original/index.json", auth: { type: "basic", password: "secret-pat" } }]);
+            const stored = manager.getNuGetFeeds()[0];
+            manager.setSetting("nugetFeeds", [{ ...stored, url: "https://feed.example/another/index.json" }]);
+            expect(manager.getNuGetFeeds()[0].auth).toBeUndefined();
+        });
+
+        it("accepts an explicitly supplied new credential after a feed URL change", () => {
+            manager.setSetting("nugetFeeds", [{ id: "feed", url: "https://feed.example/index.json", auth: { type: "basic", password: "old-pat" } }]);
+            manager.setSetting("nugetFeeds", [{ id: "feed", url: "https://other.example/index.json", auth: { type: "basic", password: "new-pat" } }]);
+            expect(manager.decryptNuGetFeedPassword(manager.getNuGetFeeds()[0])).toBe("new-pat");
+        });
     });
 
     // -----------------------------------------------------------------------

@@ -196,6 +196,7 @@ export class SettingsManager {
      */
     private normalizeNuGetFeeds(feeds?: NuGetFeed[]): NuGetFeed[] {
         const encryption = this.getEncryptionManager();
+        const storedFeeds = this.store.get("nugetFeeds") ?? [];
         const normalized: NuGetFeed[] = [];
         for (const feed of feeds || []) {
             const url = typeof feed?.url === "string" ? feed.url.trim() : "";
@@ -209,7 +210,9 @@ export class SettingsManager {
             } else if (feed.auth?.type === "basic") {
                 const username = typeof feed.auth.username === "string" ? feed.auth.username.trim() : "";
                 const password = typeof feed.auth.password === "string" ? feed.auth.password : "";
-                const encryptedPassword = password ? encryption.encrypt(password) : typeof feed.auth.encryptedPassword === "string" ? feed.auth.encryptedPassword : "";
+                const storedFeed = storedFeeds.find((candidate) => candidate.id === id && candidate.url === url);
+                const savedPassword = storedFeed?.auth?.type === "basic" ? storedFeed.auth.encryptedPassword : undefined;
+                const encryptedPassword = password ? encryption.encrypt(password) : savedPassword && savedPassword === feed.auth.encryptedPassword ? savedPassword : "";
                 if (encryptedPassword) auth = { type: "basic", ...(username ? { username } : {}), encryptedPassword };
             }
             normalized.push({ id, url, ...(auth ? { auth } : {}) });
