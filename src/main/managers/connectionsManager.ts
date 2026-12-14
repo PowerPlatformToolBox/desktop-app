@@ -282,9 +282,6 @@ export class ConnectionsManager {
      * Get all connections (local connections followed by extension-provided connections) with decrypted sensitive fields
      */
     getConnections(): Connection[] {
-        const connections = this.store.get("connections");
-
-        // Decrypt sensitive fields for each connection
         return [...this.getLocalConnections(), ...this.getExternalConnections()];
     }
 
