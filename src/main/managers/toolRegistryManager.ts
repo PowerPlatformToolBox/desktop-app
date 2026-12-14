@@ -579,6 +579,9 @@ export class ToolRegistryManager extends EventEmitter {
         if (!source.auth) {
             return request({});
         }
+        if (!canSendMarketplaceToken(source.url, source)) {
+            throw new Error("Marketplace authentication requires an HTTPS registry URL without embedded credentials.");
+        }
         if (!this.marketplaceTokenProvider) {
             throw new Error("Microsoft Entra authentication is not available for marketplace sources.");
         }

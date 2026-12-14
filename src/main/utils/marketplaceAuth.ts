@@ -56,7 +56,8 @@ export function buildMarketplaceAuthHeaders(accessToken: string): Record<string,
 export function canSendMarketplaceToken(url: string, source: MarketplaceSource): boolean {
     try {
         const target = new URL(url);
-        return target.protocol === "https:" && target.host === new URL(source.url).host;
+        const registry = new URL(source.url);
+        return target.protocol === "https:" && !target.username && !target.password && registry.protocol === "https:" && !registry.username && !registry.password && target.host === registry.host;
     } catch {
         return false;
     }

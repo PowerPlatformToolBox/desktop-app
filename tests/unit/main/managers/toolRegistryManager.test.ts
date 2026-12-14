@@ -550,6 +550,24 @@ describe("ToolRegistryManager marketplace source failures", () => {
         expect(fetchText).toHaveBeenLastCalledWith(authSource.url, expect.objectContaining({ Authorization: "Bearer token-2" }));
     });
 
+    it.each(["http://contoso.blob.core.windows.net/tools/registry.json", "https://user:password@contoso.blob.core.windows.net/tools/registry.json"])(
+        "does not acquire or send a bearer token when fetching an unsafe registry URL: %s",
+        async (url) => {
+            const source = { ...authSource, url };
+            const manager = createManager([source]);
+            const provider = jest.fn().mockResolvedValue("private-token");
+            manager.setMarketplaceTokenProvider(provider);
+            const fetchText = jest
+                .spyOn(manager as unknown as { fetchRegistryJsonText(url: string, headers?: Record<string, string>): Promise<string> }, "fetchRegistryJsonText")
+                .mockResolvedValue(secureRegistryJson);
+
+            await expect(manager.fetchRegistry()).rejects.toThrow("Marketplace authentication requires an HTTPS registry URL without embedded credentials.");
+
+            expect(provider).not.toHaveBeenCalled();
+            expect(fetchText).not.toHaveBeenCalled();
+        },
+    );
+
     it("reports a sign-in-required issue without telemetry when silent authentication fails", async () => {
         const sentryHelper = await import("../../../../src/common/sentryHelper");
         const captureException = jest.spyOn(sentryHelper, "captureException").mockImplementation(() => undefined);
