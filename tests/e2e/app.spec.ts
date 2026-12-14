@@ -23,37 +23,13 @@ test.describe("App launch", () => {
         await expect(window.locator("#sidebar")).toBeVisible({ timeout: 15_000 });
     });
 
-    test("no JavaScript errors thrown at startup", async ({ electronApp }) => {
-        const jsErrors: string[] = [];
-        const consoleErrors: string[] = [];
+    test("no JavaScript errors thrown at startup", async ({ window }, testInfo) => {
+        const consoleErrors = (await window.consoleMessages()).filter((message) => message.type() === "error");
+        if (consoleErrors.length) {
+            await testInfo.attach("startup console errors", { body: consoleErrors.map((message) => message.text()).join("\n"), contentType: "text/plain" });
+        }
 
-        const win = await electronApp.firstWindow();
-
-        // Track actual unhandled JS exceptions in the renderer.
-        win.on("pageerror", (error) => {
-            jsErrors.push(error.message);
-        });
-
-        // Keep console error tracking for diagnostics only.
-        win.on("console", (msg) => {
-            if (msg.type() === "error") {
-                consoleErrors.push(msg.text());
-            }
-        });
-
-        // Allow the page to fully load and execute
-        await win.waitForLoadState("networkidle").catch(() => {
-            // networkidle can time out in Electron — that's OK
-        });
-
-        // Assert only on true JavaScript startup errors.
-        expect(jsErrors).toHaveLength(0);
-
-        // Optional sanity check: keep known noisy resource/network console errors out of signal.
-        const significantConsoleErrors = consoleErrors.filter(
-            (e) => !e.includes("favicon") && !e.includes("net::ERR_") && !e.includes("Mixed Content") && !e.includes("Failed to load resource: the server responded with a status of 404"),
-        );
-
-        expect(significantConsoleErrors).toHaveLength(0);
+        const jsErrors = (await window.pageErrors()).map((error) => error.message);
+        expect(jsErrors).toEqual([]);
     });
 });

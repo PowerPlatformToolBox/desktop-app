@@ -10,6 +10,11 @@ export function getRequiredApis(features?: ToolFeatures): ApiKey[] {
     return (["pp", "arm", "graph"] as const).filter((key) => resolved.apis[key]?.required);
 }
 
+export function getConnectionPickerApiRequirements(features?: ToolFeatures): ApiRequirements {
+    if (features?.enabledForPowerPlatformAPI === true && !features.apis) return true;
+    return getRequiredApis(features);
+}
+
 export function getConnectionApiUtilitiesScript(requirements: ApiRequirements): string {
     const required = typeof requirements === "boolean" ? (requirements ? ["pp"] : []) : requirements;
     return `

@@ -17,6 +17,7 @@
 
 /// <reference path="./toolboxAPI.d.ts" />
 /// <reference path="./dataverseAPI.d.ts" />
+/// <reference path="./financeOperationsAPI.d.ts" />
 /// <reference path="./powerplatformAPI.d.ts" />
 /// <reference path="./azureAPI.d.ts" />
 /// <reference path="./pptbConfig.d.ts" />
@@ -28,6 +29,7 @@
 export * from "./connectionProvider";
 export * from "./extension";
 export * from "./dataverseAPI";
+export * from "./financeOperationsAPI";
 export * from "./powerplatformAPI";
 export * from "./azureAPI";
 export * from "./pptbConfig";

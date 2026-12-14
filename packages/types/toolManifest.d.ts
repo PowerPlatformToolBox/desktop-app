@@ -1,5 +1,21 @@
-/** Exact connection count or permitted connection-count range in a tool package.json. */
-export type ToolConnectionRequirement = number | ToolConnectionRange;
+/** Existing count/range behavior, or opt-in fixed slot definitions in a tool package.json. */
+export type ToolConnectionRequirement = number | ToolConnectionRange | ToolConnectionSlots;
+
+export interface ToolConnectionSlot {
+    /** Purpose shown in the selection dialog. Defaults to Primary/Secondary/Connection N. */
+    label?: string;
+    /** Allowed products for this slot; defaults to Dataverse. */
+    connectionTypes?: Array<"dataverse" | "financeOperations">;
+    /** Whether an assignment is mandatory; defaults to true. */
+    required?: boolean;
+}
+
+export interface ToolConnectionSlots {
+    /** One to ten fixed, ordered slots. Optional holes preserve their indexes. */
+    slots: ToolConnectionSlot[];
+    min?: never;
+    max?: never;
+}
 
 /** Discriminating package.json fields for a tool, which cannot also be an extension. */
 export interface ToolPackageKind {
@@ -8,6 +24,7 @@ export interface ToolPackageKind {
 }
 
 export interface ToolConnectionRange {
+    slots?: never;
     /** Minimum number of connections required; defaults to 1. */
     min?: number;
     /** Maximum number of connections available; defaults to min. */
@@ -22,7 +39,9 @@ export interface ToolPackageFeatures {
         arm?: { required?: boolean };
         graph?: { required?: boolean; scopes: string[] };
     };
-    /** Exact count from 0 to 10, or a range with 0 <= min <= max <= 10. */
+    /** Count/range supported products; defaults to Dataverse. Cannot be combined with slots. */
+    connectionTypes?: Array<"dataverse" | "financeOperations">;
+    /** Exact count from 0 to 10, a range, or one to ten explicit slot definitions. */
     connections?: ToolConnectionRequirement;
     /**
      * Legacy connection cardinality setting. Use `connections` for new tools.

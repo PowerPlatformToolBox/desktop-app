@@ -1,4 +1,7 @@
+import { type ConnectionType } from "../types/connection";
+
 export type ToolSafeConnection = {
+    connectionType?: ConnectionType;
     id: string;
     name: string;
     url: string;
@@ -25,6 +28,9 @@ export function toToolSafeConnectionUpdates(connection: unknown): Partial<ToolSa
 
     const source = connection as Record<string, unknown>;
     const result: Partial<ToolSafeConnection> = {};
+    if (source.connectionType === "dataverse" || source.connectionType === "financeOperations") {
+        result.connectionType = source.connectionType;
+    }
     for (const key of ["id", "name", "url", "createdAt", "lastUsedAt", "category", "environmentColor", "categoryColor"] as const) {
         if (typeof source[key] === "string") {
             result[key] = source[key];

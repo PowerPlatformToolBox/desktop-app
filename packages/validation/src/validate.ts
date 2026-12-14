@@ -1,5 +1,7 @@
 // @pptb/validate — core validation logic
 // Single source of truth for both the pptb-validate CLI and the web intake platform.
+import { hasConnectionSlotDefinitions, validateConnectionSlotDefinitions } from "./connectionSlots";
+import type { ConnectionSlotDeclaration } from "./connectionSlots";
 import { resolveToolApis, type ToolApiDeclarations } from "./apiFeatures";
 
 export interface Contributor {
@@ -26,7 +28,8 @@ export interface Configurations {
 
 export interface Features {
     apis?: ToolApiDeclarations;
-    connections?: number | { min?: number; max?: number };
+    connectionTypes?: Array<"dataverse" | "financeOperations">;
+    connections?: number | { min?: number; max?: number; slots?: never } | ConnectionSlotDeclaration;
     multiConnection?: "required" | "optional" | "none";
     connectionRequirement?: "required" | "optional";
     minAPI?: string;
@@ -504,7 +507,7 @@ export async function validatePackageJson(packageJson: ToolPackageJson, options:
         if (features === null || typeof features !== "object" || Array.isArray(features)) {
             errors.push("features must be a non-array object with optional 'connections', 'multiConnection', 'connectionRequirement', 'minAPI', and 'enabledForPowerPlatformAPI' properties");
         } else {
-            const VALID_FEATURE_KEYS = ["connections", "multiConnection", "connectionRequirement", "minAPI", "enabledForPowerPlatformAPI", "apis"];
+            const VALID_FEATURE_KEYS = ["connections", "connectionTypes", "multiConnection", "connectionRequirement", "minAPI", "enabledForPowerPlatformAPI", "apis"];
             const invalidKeys = Object.keys(features).filter((k) => !VALID_FEATURE_KEYS.includes(k));
             if (invalidKeys.length > 0) {
                 errors.push(`features can only contain ${VALID_FEATURE_KEYS.map((k) => `'${k}'`).join(", ")} properties. Invalid properties: ${invalidKeys.join(", ")}`);
@@ -512,6 +515,14 @@ export async function validatePackageJson(packageJson: ToolPackageJson, options:
 
             errors.push(...resolveToolApis(features).errors);
             const usesModernConnections = features.connections !== undefined;
+            if (features.connectionTypes !== undefined) {
+                const types = features.connectionTypes;
+                if (!Array.isArray(types) || types.length === 0 || types.some((type) => type !== "dataverse" && type !== "financeOperations") || new Set(types).size !== types.length) {
+                    errors.push("features.connectionTypes must be a non-empty, unique array containing only 'dataverse' and 'financeOperations'");
+                } else if (features.enabledForPowerPlatformAPI === true && !types.includes("dataverse")) {
+                    errors.push("features.enabledForPowerPlatformAPI requires support for Dataverse connections");
+                }
+            }
             const usesLegacyConnectionFields = features.multiConnection !== undefined || features.connectionRequirement !== undefined;
             if (usesModernConnections && usesLegacyConnectionFields) {
                 errors.push("features.connections cannot be combined with legacy features.multiConnection or features.connectionRequirement; remove the legacy fields");
@@ -532,6 +543,8 @@ export async function validatePackageJson(packageJson: ToolPackageJson, options:
                     }
                 } else if (connections === null || typeof connections !== "object" || Array.isArray(connections)) {
                     errors.push("features.connections must be an integer or an object with optional 'min' and 'max' properties");
+                } else if (hasConnectionSlotDefinitions(connections)) {
+                    errors.push(...validateConnectionSlotDefinitions(connections, features));
                 } else {
                     const invalidConnectionKeys = Object.keys(connections).filter((key) => key !== "min" && key !== "max");
                     if (invalidConnectionKeys.length > 0) {

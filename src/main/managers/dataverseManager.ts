@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "async_hooks";
 import * as zlib from "zlib";
 import { logError, logWarn } from "../../common/logger";
 import {
+    assertDataverseConnection,
     AttributeMetadataType,
     Connection,
     DataverseBatchRequest,
@@ -180,6 +181,7 @@ export class DataverseManager {
             throw new Error(`Connection ${connectionId} not found. Please ensure the connection exists.`);
         }
 
+        assertDataverseConnection(connection);
         // Extension-provided connections: tokens are issued by the owning connection provider
         if (connection.authenticationType === "external") {
             const result = await this.connectionsManager.getExternalAccessToken(connectionId);

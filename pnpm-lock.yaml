@@ -160,8 +160,8 @@ importers:
   packages/types:
     dependencies:
       '@pptb/validate':
-        specifier: 1.0.6
-        version: 1.0.6
+        specifier: workspace:*
+        version: link:../validation
 
   packages/validation:
     dependencies:
@@ -904,10 +904,6 @@ packages:
   '@playwright/test@1.60.0':
     resolution: {integrity: sha512-O71yZIbAh/PxDMNGns37GHBIfrVkEVyn+AXyIa5dOTfb4/xNvRWV+Vv/NMbNCtODB/pO7vLlF2OTmMVLhmr7Ag==}
     engines: {node: '>=18'}
-    hasBin: true
-
-  '@pptb/validate@1.0.6':
-    resolution: {integrity: sha512-EymPoEwYTrIOsUJIgjl0yAkcNVDNpFyBy68sGossMPn5EvkmMbqrRUHZLY1LJoQbDJTeFljVq9EPlzQLdq/S4w==}
     hasBin: true
 
   '@rollup/rollup-android-arm-eabi@4.63.3':
@@ -4805,10 +4801,6 @@ snapshots:
   '@playwright/test@1.60.0':
     dependencies:
       playwright: 1.60.0
-
-  '@pptb/validate@1.0.6':
-    dependencies:
-      tar: 7.5.21
 
   '@rollup/rollup-android-arm-eabi@4.63.3':
     optional: true

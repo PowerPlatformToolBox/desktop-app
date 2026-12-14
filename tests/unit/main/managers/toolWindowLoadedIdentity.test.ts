@@ -26,22 +26,24 @@ describe("ToolWindowManager loaded identity", () => {
         const settings = { addLastUsedTool: jest.fn() };
         const terminals = { closeToolInstanceTerminals: jest.fn() };
         const filesystem = { revokeAllAccess: jest.fn() };
+        const connectionsManager = { getConnectionById: jest.fn() };
         const manager = new ToolWindowManager(
             mainWindow,
             protocol,
-            { getConnectionById: jest.fn() } as never,
+            connectionsManager as never,
             settings as never,
             { trackToolUsage: jest.fn(() => Promise.resolve()) } as never,
             terminals as never,
             filesystem as never,
         );
         jest.spyOn(manager, "switchToTool").mockResolvedValue(true);
-        return { manager, protocol, settings, mainWindow, terminals, filesystem };
+        return { manager, protocol, settings, mainWindow, terminals, filesystem, connectionsManager };
     }
 
     it("notifies Azure session cleanup when connection slot assignments actually change", async () => {
-        const { manager } = createManager();
-        const tool: Tool = { id: "tool-a", name: "Tool A", version: "1.0.0", description: "", features: { connections: 0 }, localPath: "/local/tool" };
+        const { manager, connectionsManager } = createManager();
+        connectionsManager.getConnectionById.mockImplementation((id: string) => ({ id, url: "https://example.crm.dynamics.com" }));
+        const tool: Tool = { id: "tool-a", name: "Tool A", version: "1.0.0", description: "", features: { connections: { min: 0, max: 3 } }, localPath: "/local/tool" };
         await manager.launchTool("tool-a-123-abc", tool, null);
         const changed = jest.fn();
         manager.setConnectionChangedHandler(changed);

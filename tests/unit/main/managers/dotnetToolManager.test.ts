@@ -47,6 +47,19 @@ function control(): DotNetPreparationControl & { abort: AbortController } {
     return { abort, signal: abort.signal, assertCurrent: () => undefined };
 }
 
+function waitForAbortSubscription(signal: AbortSignal): Promise<void> {
+    const subscribe = signal.addEventListener.bind(signal);
+    return new Promise((resolve) => {
+        const spy = jest.spyOn(signal, "addEventListener").mockImplementation((...args) => {
+            subscribe(...args);
+            if (args[0] === "abort") {
+                spy.mockRestore();
+                resolve();
+            }
+        });
+    });
+}
+
 async function exists(file: string): Promise<boolean> {
     return fs.lstat(file).then(
         () => true,
@@ -145,10 +158,17 @@ describe("DotNetToolManager direct package preparation", () => {
 
     test("concurrent preparations share one download", async () => {
         let release!: () => void;
-        download.mockImplementation(() => new Promise<Buffer>((resolve) => (release = () => resolve(packageBytes))));
+        let startDownload!: () => void;
+        const downloadStarted = new Promise<void>((resolve) => (startDownload = resolve));
+        download.mockImplementation(() => {
+            startDownload();
+            return new Promise<Buffer>((resolve) => (release = () => resolve(packageBytes)));
+        });
         const first = manager.prepare(input);
-        const second = new DotNetToolManager(root, dependencies).prepare(input);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        const other = control();
+        const otherJoined = waitForAbortSubscription(other.signal);
+        const second = new DotNetToolManager(root, dependencies).prepare(input, other);
+        await Promise.all([downloadStarted, otherJoined]);
         release();
         const results = await Promise.all([first, second]);
         expect(download).toHaveBeenCalledTimes(1);
@@ -156,17 +176,18 @@ describe("DotNetToolManager direct package preparation", () => {
     });
 
     test("cancelling the only waiter aborts the download and publishes nothing", async () => {
-        let downloadSignal!: AbortSignal;
+        let startDownload!: (signal: AbortSignal) => void;
+        const downloadStarted = new Promise<AbortSignal>((resolve) => (startDownload = resolve));
         download.mockImplementation(
             (_url, signal) =>
                 new Promise<Buffer>((_resolve, reject) => {
-                    downloadSignal = signal;
                     signal.addEventListener("abort", () => reject(new DotNetToolPreparationError("CANCELLED")), { once: true });
+                    startDownload(signal);
                 }),
         );
         const cancel = control();
         const pending = manager.prepare(input, cancel);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        const downloadSignal = await downloadStarted;
         cancel.abort.abort();
         await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
         expect(downloadSignal.aborted).toBe(true);
@@ -175,15 +196,19 @@ describe("DotNetToolManager direct package preparation", () => {
 
     test("one caller cancelling does not cancel another caller's shared download", async () => {
         let release!: () => void;
-        let downloadSignal!: AbortSignal;
+        let startDownload!: (signal: AbortSignal) => void;
+        const downloadStarted = new Promise<AbortSignal>((resolve) => (startDownload = resolve));
         download.mockImplementation((_url, signal) => {
-            downloadSignal = signal;
+            startDownload(signal);
             return new Promise<Buffer>((resolve) => (release = () => resolve(packageBytes)));
         });
         const cancelled = control();
+        const cancelledJoined = waitForAbortSubscription(cancelled.signal);
+        const other = control();
+        const otherJoined = waitForAbortSubscription(other.signal);
         const first = manager.prepare(input, cancelled);
-        const second = manager.prepare(input, control());
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        const second = manager.prepare(input, other);
+        const [downloadSignal] = await Promise.all([downloadStarted, cancelledJoined, otherJoined]);
         cancelled.abort.abort();
         await expect(first).rejects.toMatchObject({ code: "CANCELLED" });
         expect(downloadSignal.aborted).toBe(false);

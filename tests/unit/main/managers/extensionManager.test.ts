@@ -222,28 +222,38 @@ describe("ExtensionManager", () => {
     it("installs and removes an npm provider from a configured registry", async () => {
         const packed = path.join(temp, "package");
         fs.cpSync(packageDir, packed, { recursive: true });
+        const manifestPath = path.join(packed, "package.json");
+        const packageName = path.basename(temp).toLowerCase();
+        const manifest = { ...JSON.parse(fs.readFileSync(manifestPath, "utf-8")), name: packageName };
+        fs.writeFileSync(manifestPath, JSON.stringify(manifest));
         const archive = path.join(temp, "npm-provider.tgz");
         await tar.c({ gzip: true, cwd: temp, file: archive }, ["package"]);
         const data = fs.readFileSync(archive);
+        let servedArchive = false;
         const server = http.createServer((request, response) => {
-            if (request.url === "/test-provider") {
+            if (request.url === `/${packageName}`) {
                 const address = server.address();
                 if (!address || typeof address === "string") throw new Error("Missing registry address");
                 response.setHeader("content-type", "application/json");
                 response.end(
                     JSON.stringify({
-                        name: "test-provider",
+                        name: packageName,
                         "dist-tags": { latest: "1.0.0" },
+                        time: { "1.0.0": "2024-01-01T00:00:00.000Z" },
                         versions: {
                             "1.0.0": {
-                                name: "test-provider",
-                                version: "1.0.0",
-                                dist: { tarball: `http://127.0.0.1:${address.port}/npm-provider.tgz`, shasum: createHash("sha1").update(data).digest("hex") },
+                                ...manifest,
+                                dist: {
+                                    tarball: `http://127.0.0.1:${address.port}/npm-provider.tgz`,
+                                    integrity: `sha512-${createHash("sha512").update(data).digest("base64")}`,
+                                    shasum: createHash("sha1").update(data).digest("hex"),
+                                },
                             },
                         },
                     }),
                 );
             } else if (request.url === "/npm-provider.tgz") {
+                servedArchive = true;
                 response.end(data);
             } else {
                 response.writeHead(404).end();
@@ -252,17 +262,17 @@ describe("ExtensionManager", () => {
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("Missing registry address");
-        const previous = process.env.npm_config_registry;
-        process.env.npm_config_registry = `http://127.0.0.1:${address.port}/`;
+        const registry = `http://127.0.0.1:${address.port}/`;
+        const environment = jest.replaceProperty(process, "env", { ...process.env, PNPM_CONFIG_REGISTRY: registry, npm_config_registry: registry });
         try {
             manager = new ExtensionManager(path.join(temp, "npm-managed"), providers);
-            const installed = await manager.installNpm("test-provider@1.0.0");
-            expect(installed).toMatchObject({ packageName: "test-provider", version: "1.0.0", source: "npm" });
+            const installed = await manager.installNpm(`${packageName}@1.0.0`);
+            expect(servedArchive).toBe(true);
+            expect(installed).toMatchObject({ packageName, version: "1.0.0", source: "npm" });
             await manager.unload(installed.id);
             expect(manager.list()).toEqual([]);
         } finally {
-            if (previous === undefined) delete process.env.npm_config_registry;
-            else process.env.npm_config_registry = previous;
+            environment.restore();
             await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
         }
     }, 60_000);

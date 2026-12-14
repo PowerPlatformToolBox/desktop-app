@@ -17,6 +17,7 @@ import {
     AZURE_CHANNELS,
     CONNECTION_CHANNELS,
     DATAVERSE_CHANNELS,
+    FINANCE_OPERATIONS_CHANNELS,
     EVENT_CHANNELS,
     FILESYSTEM_CHANNELS,
     POWERPLATFORM_CHANNELS,
@@ -28,12 +29,18 @@ import {
     WORKER_CHANNELS,
 } from "../common/ipc/channels";
 import { logInfo } from "../common/logger";
+import { createFinanceOperationsAPI, type FinanceOperationsMethod, type FinanceOperationsOptions, type FinanceOperationsResponse } from "../common/financeOperationsApi";
 import { createAzureAPI, type AzureAPI } from "../common/azureApi";
 import { createPowerPlatformRawClient, type PowerPlatformRawResponse } from "../common/powerplatformApi";
 import type { DataverseBatchRequest, EntityRelatedMetadataPath, EntityRelatedMetadataResponse } from "../common/types";
 import { createWorkerToolAPI } from "../common/types/workerToolApiClient";
 import type { WorkerToolEvent } from "../common/types/workerToolApi";
 import { toToolSafeConnection } from "../common/utils/toolSafeConnection";
+
+function toToolConnection(connection: unknown) {
+    const safe = toToolSafeConnection(connection);
+    return safe ? { ...safe, connectionType: safe.connectionType ?? "dataverse" } : null;
+}
 
 // Tool context received from main process
 let toolContext: Record<string, unknown> | null = null;
@@ -193,6 +200,21 @@ const powerPlatformApi = POWER_PLATFORM_CATEGORIES.reduce(
     {} as Record<PowerPlatformCategory, ReturnType<typeof buildPowerPlatformCategoryClient>>,
 );
 
+contextBridge.exposeInMainWorld(
+    "financeOperationsAPI",
+    createFinanceOperationsAPI(async <T>(method: FinanceOperationsMethod, path: string, body?: unknown, options?: FinanceOperationsOptions) => {
+        const result = (await ipcInvoke(FINANCE_OPERATIONS_CHANNELS.REQUEST, method, path, body, options)) as {
+            ok: boolean;
+            response: FinanceOperationsResponse<T>;
+            error: { message: string; code?: string; status?: number; requestId?: string; retryAfter?: string };
+        };
+        // Electron drops custom properties on Error instances crossing contextBridge.
+        // Reject with a plain structured object so HTTP diagnostics reach tool code.
+        if (!result.ok) throw { name: "FinanceOperationsError", ...result.error };
+        return result.response as FinanceOperationsResponse<T>;
+    }),
+);
+
 // Expose toolboxAPI to the tool window
 contextBridge.exposeInMainWorld(
     "azureAPI",
@@ -223,7 +245,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
             const connectionId = Array.isArray(toolContext?.connectionIds) ? toolContext.connectionIds[0] : toolContext?.connectionId;
             if (typeof connectionId !== "string") return null;
             const connection = await ipcInvoke(CONNECTION_CHANNELS.GET_CONNECTION_BY_ID, connectionId);
-            return toToolSafeConnection(connection);
+            return toToolConnection(connection);
         },
         // Secondary connection methods for multi-connection tools
         getSecondaryConnection: async () => {
@@ -231,7 +253,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
             const connectionId = Array.isArray(toolContext?.connectionIds) ? toolContext.connectionIds[1] : toolContext?.secondaryConnectionId;
             if (typeof connectionId !== "string") return null;
             const connection = await ipcInvoke(CONNECTION_CHANNELS.GET_CONNECTION_BY_ID, connectionId);
-            return toToolSafeConnection(connection);
+            return toToolConnection(connection);
         },
         getConnections: async () => {
             await withTimeout(toolContextReady, TOOL_CONTEXT_TIMEOUT_MS, TOOL_CONTEXT_TIMEOUT_ERROR);
@@ -241,7 +263,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
             return Promise.all(
                 connectionIds.map(async (connectionId) => {
                     if (!connectionId) return null;
-                    return toToolSafeConnection(await ipcInvoke(CONNECTION_CHANNELS.GET_CONNECTION_BY_ID, connectionId));
+                    return toToolConnection(await ipcInvoke(CONNECTION_CHANNELS.GET_CONNECTION_BY_ID, connectionId));
                 }),
             );
         },
@@ -252,7 +274,7 @@ contextBridge.exposeInMainWorld("toolboxAPI", {
                 : [typeof toolContext?.connectionId === "string" ? toolContext.connectionId : null, typeof toolContext?.secondaryConnectionId === "string" ? toolContext.secondaryConnectionId : null];
             const connectionId = connectionIds[normalizeConnectionTarget(target)] ?? null;
             if (!connectionId) return null;
-            return toToolSafeConnection(await ipcInvoke(CONNECTION_CHANNELS.GET_CONNECTION_BY_ID, connectionId));
+            return toToolConnection(await ipcInvoke(CONNECTION_CHANNELS.GET_CONNECTION_BY_ID, connectionId));
         },
     },
 

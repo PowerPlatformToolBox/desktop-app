@@ -1,3 +1,4 @@
+import { getMicrosoftLoginClientId } from "../../../common/types/connection";
 import { getModalFeedbackScriptHelpers } from "../feedbackScript";
 
 export interface EditConnectionModalChannelIds {
@@ -14,16 +15,23 @@ export interface EditConnectionModalChannelIds {
  */
 export function getEditConnectionModalControllerScript(channels: EditConnectionModalChannelIds): string {
     const serializedChannels = JSON.stringify(channels);
+    const defaultClientIds = JSON.stringify({
+        dataverse: getMicrosoftLoginClientId({ connectionType: "dataverse" }),
+        financeOperations: getMicrosoftLoginClientId({ connectionType: "financeOperations" }),
+    }).replace(/</g, "\u003c");
     return `
 <script>
 (async () => {
     const CHANNELS = ${serializedChannels};
+    const DEFAULT_CLIENT_IDS = ${defaultClientIds};
     const modalBridge = window.modalBridge;
     if (!modalBridge) {
         console.warn("modalBridge API is unavailable");
         return;
     }
 
+    const connectionTypeSelect = document.getElementById("connection-type");
+    const isFinanceOperations = () => connectionTypeSelect?.value === "financeOperations";
     const authTypeSelect = document.getElementById("connection-authentication-type");
     const interactiveFields = document.getElementById("interactive-fields");
     const clientSecretFields = document.getElementById("client-secret-fields");
@@ -55,7 +63,7 @@ export function getEditConnectionModalControllerScript(channels: EditConnectionM
         "PowerAutomate.Flows.Read",
         "ResourceQuery.Resources.Read",
     ];
-    const supportsPowerPlatformApi = (authType) => authType === "interactive" || authType === "usernamePassword";
+    const supportsPowerPlatformApi = (authType) => !isFinanceOperations() && (authType === "interactive" || authType === "usernamePassword");
     let pendingConfigureSaveScript = "";
     const getBrowserProfileSelection = () => {
         const select = browserProfileSelect instanceof HTMLSelectElement ? browserProfileSelect : null;
@@ -87,6 +95,7 @@ export function getEditConnectionModalControllerScript(channels: EditConnectionM
     };
 
     const shouldShowConfigureFooter = () => {
+        if (isFinanceOperations()) return false;
         return Boolean(getCurrentClientId()) || isAdditionalApiEnabled();
     };
 
@@ -230,13 +239,33 @@ export function getEditConnectionModalControllerScript(channels: EditConnectionM
     const getDefaultEnvColor = (env) => ENV_COLORS[env] || "#2e7d32";
 
     const updateAuthVisibility = () => {
+        const finops = isFinanceOperations();
+        const additionalApis = ppApiWrapper?.closest(".additional-apis");
+        if (additionalApis instanceof HTMLElement) additionalApis.style.display = finops ? "none" : "";
+        if (finops) {
+            if (azureApiCheckbox instanceof HTMLInputElement) azureApiCheckbox.checked = false;
+            if (graphApiCheckbox instanceof HTMLInputElement) graphApiCheckbox.checked = false;
+        }
+        for (const option of authTypeSelect?.options || []) {
+            if (["usernamePassword", "connectionString"].includes(option.value)) { option.disabled = finops; option.hidden = finops; }
+        }
+        if (finops && ["usernamePassword", "connectionString"].includes(authTypeSelect?.value)) authTypeSelect.value = "interactive";
+        const help = document.getElementById("finance-operations-help");
+        if (help) help.style.display = finops ? "block" : "none";
+        const urlInput = document.getElementById("connection-url");
+        if (urlInput) urlInput.placeholder = finops ? "https://your-environment.operations.dynamics.com" : "https://org.crm.dynamics.com";
+        const tenantInput = document.getElementById("connection-tenant-id");
+        if (tenantInput) { tenantInput.required = false; tenantInput.placeholder = "organizations"; }
+        if (interactiveClientIdInput) interactiveClientIdInput.placeholder = DEFAULT_CLIENT_IDS[finops ? "financeOperations" : "dataverse"];
+        const tenantHelp = document.getElementById("interactive-tenant-id-help");
+        if (tenantHelp) tenantHelp.textContent = finops ? "Optional. Enter the environment tenant ID if you need to sign into a specific tenant, such as when using a guest account." : "Defaults to organizations for multi-tenant authentication.";
         const authType = authTypeSelect?.value || "interactive";
         const showPowerPlatformApiOption = supportsPowerPlatformApi(authType);
         if (interactiveFields) interactiveFields.style.display = authType === "interactive" ? "flex" : "none";
         if (clientSecretFields) clientSecretFields.style.display = authType === "clientSecret" ? "flex" : "none";
         if (usernamePasswordFields) usernamePasswordFields.style.display = authType === "usernamePassword" ? "flex" : "none";
         if (connectionStringFields) connectionStringFields.style.display = authType === "connectionString" ? "flex" : "none";
-        if (testButton) testButton.style.display = (authType === "interactive" || authType === "connectionString") ? "none" : "inline-flex";
+        if (testButton) testButton.style.display = ((authType === "interactive" && !finops) || authType === "connectionString") ? "none" : "inline-flex";
         if (ppApiWrapper) ppApiWrapper.style.display = showPowerPlatformApiOption ? "" : "none";
         if (ppApiHelp) ppApiHelp.style.display = showPowerPlatformApiOption ? "" : "none";
         if (!showPowerPlatformApiOption && ppApiCheckbox instanceof HTMLInputElement) {
@@ -389,6 +418,7 @@ export function getEditConnectionModalControllerScript(channels: EditConnectionM
         name: getInputValue("connection-name"),
         url: getInputValue("connection-url"),
         environment: (document.getElementById("connection-environment")?.value) || "Dev",
+        connectionType: connectionTypeSelect?.value || "dataverse",
         authenticationType: authTypeSelect?.value || "interactive",
         clientId: getInputValue("connection-client-id"),
         clientSecret: getInputValue("connection-client-secret"),
@@ -437,6 +467,7 @@ export function getEditConnectionModalControllerScript(channels: EditConnectionM
         if (!connection) return;
         
         connectionId = connection.id;
+        if (connectionTypeSelect) connectionTypeSelect.value = connection.connectionType || "dataverse";
         setInputValue("connection-name", connection.name);
         setInputValue("connection-url", connection.url);
         
@@ -584,6 +615,7 @@ export function getEditConnectionModalControllerScript(channels: EditConnectionM
     togglePasswordVisibility("toggle-client-secret", "connection-client-secret");
     togglePasswordVisibility("toggle-password", "connection-password");
 
+    connectionTypeSelect?.addEventListener("change", updateAuthVisibility);
     authTypeSelect?.addEventListener("change", updateAuthVisibility);
     updateAuthVisibility();
 

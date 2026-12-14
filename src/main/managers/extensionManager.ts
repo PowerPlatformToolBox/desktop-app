@@ -270,7 +270,7 @@ export class ExtensionManager {
 
     private async runPnpm(stage: string, spec: string): Promise<void> {
         await new Promise<void>((resolve, reject) => {
-            const args = ["add", "--dir", stage, "--ignore-scripts", "--prod", spec];
+            const args = ["add", "--dir", stage, "--ignore-scripts", spec];
             const child = spawn("pnpm", args, {
                 env: { ...process.env, ...this.proxyEnvironment() },
                 stdio: ["ignore", "ignore", "pipe"],
