@@ -1,6 +1,7 @@
 import { ConfidentialClientApplication, INetworkModule, PublicClientApplication } from "@azure/msal-node";
 import { EventEmitter } from "events";
 import * as https from "https";
+import type { Connection } from "../../../../src/common/types/connection";
 import { AuthManager } from "../../../../src/main/managers/authManager";
 import type { BrowserManager } from "../../../../src/main/managers/browserManager";
 import type { ProxyManager } from "../../../../src/main/managers/proxyManager";
@@ -110,5 +111,51 @@ describe("Authentication proxy routing", () => {
         await expect(result).resolves.toBe('{"UserId":"user"}');
         expect(https.request).toHaveBeenCalledWith(expect.objectContaining({ method, agent: getAgentForUrl.mock.results[0].value }), expect.any(Function));
         expect(getAgentForUrl).toHaveBeenCalledWith(url);
+    });
+});
+
+describe("F&O Microsoft Login", () => {
+    it.each([
+        { clientId: undefined, tenantId: undefined, expectedClient: "default-app", expectedTenant: "organizations" },
+        { clientId: "override-app", tenantId: "resource-tenant", expectedClient: "override-app", expectedTenant: "resource-tenant" },
+    ])("uses the configured registration and authority for cached F&O sign-in: %p", async ({ clientId, tenantId, expectedClient, expectedTenant }) => {
+        const env = jest.replaceProperty(process, "env", { ...process.env, PPTB_FINANCE_OPERATIONS_CLIENT_ID: "default-app" });
+        const account = { homeAccountId: "signed-in-user" };
+        const acquireTokenSilent = jest.fn().mockResolvedValue({ accessToken: "fo-token" });
+        const msalConstructor = jest.mocked(PublicClientApplication);
+        msalConstructor.mockClear();
+        msalConstructor.mockImplementationOnce(
+            () =>
+                ({
+                    getTokenCache: () => ({ getAllAccounts: async () => [account] }),
+                    acquireTokenSilent,
+                }) as unknown as PublicClientApplication,
+        );
+        const connection: Connection = {
+            id: "finops",
+            name: "F&O",
+            connectionType: "financeOperations",
+            url: "https://erp.example/data/",
+            environment: "Test",
+            authenticationType: "interactive",
+            createdAt: "",
+            clientId,
+            tenantId,
+        };
+
+        try {
+            const proxyManager = { getAgentForUrl: jest.fn() } as unknown as ProxyManager;
+            const manager = new AuthManager({} as BrowserManager, proxyManager);
+            await expect(manager.acquireTokenSilently(connection)).resolves.toMatchObject({ accessToken: "fo-token" });
+            expect(msalConstructor).toHaveBeenCalledTimes(1);
+            expect(msalConstructor).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    auth: expect.objectContaining({ clientId: expectedClient, authority: `https://login.microsoftonline.com/${expectedTenant}` }),
+                }),
+            );
+            expect(acquireTokenSilent).toHaveBeenCalledWith(expect.objectContaining({ account, scopes: ["https://erp.example/.default"] }));
+        } finally {
+            env.restore();
+        }
     });
 });

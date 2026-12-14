@@ -234,11 +234,16 @@ describe("ExtensionManager", () => {
                     JSON.stringify({
                         name: "test-provider",
                         "dist-tags": { latest: "1.0.0" },
+                        time: { "1.0.0": "2024-01-01T00:00:00.000Z" },
                         versions: {
                             "1.0.0": {
                                 name: "test-provider",
                                 version: "1.0.0",
-                                dist: { tarball: `http://127.0.0.1:${address.port}/npm-provider.tgz`, shasum: createHash("sha1").update(data).digest("hex") },
+                                dist: {
+                                    tarball: `http://127.0.0.1:${address.port}/npm-provider.tgz`,
+                                    integrity: `sha512-${createHash("sha512").update(data).digest("base64")}`,
+                                    shasum: createHash("sha1").update(data).digest("hex"),
+                                },
                             },
                         },
                     }),

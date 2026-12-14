@@ -49,6 +49,15 @@ export function normalizeFinanceOperationsUrl(value: string): string {
     return url.origin;
 }
 
+const DEFAULT_MICROSOFT_LOGIN_CLIENT_ID = "51f81489-12ee-4a9e-aaae-a2591f45987d";
+
+export function getMicrosoftLoginClientId(connection: Pick<Connection, "connectionType" | "clientId">): string {
+    if (resolveConnectionType(connection.connectionType) === "financeOperations") {
+        return connection.clientId?.trim() || process.env.PPTB_FINANCE_OPERATIONS_CLIENT_ID?.trim() || DEFAULT_MICROSOFT_LOGIN_CLIENT_ID;
+    }
+    return connection.clientId || DEFAULT_MICROSOFT_LOGIN_CLIENT_ID;
+}
+
 /** Shared validation for persistence and imports, including incomplete exports. */
 export function normalizeConnection(connection: Connection): NormalizedConnection {
     const connectionType = resolveConnectionType(connection.connectionType);
@@ -59,8 +68,8 @@ export function normalizeConnection(connection: Connection): NormalizedConnectio
     if (connection.authenticationType !== "interactive" && connection.authenticationType !== "clientSecret") {
         throw new Error("Finance & Operations supports interactive and client-secret authentication only.");
     }
-    if (!connection.clientId?.trim() || !connection.tenantId?.trim()) {
-        throw new Error("Finance & Operations requires a client ID and tenant ID.");
+    if (connection.authenticationType === "clientSecret" && (!connection.clientId?.trim() || !connection.tenantId?.trim())) {
+        throw new Error("Finance & Operations client-secret authentication requires a client ID and tenant ID.");
     }
     if (
         connection.enabledForPowerPlatformAPI ||
@@ -77,8 +86,8 @@ export function normalizeConnection(connection: Connection): NormalizedConnectio
         ...connection,
         connectionType,
         authenticationType: connection.authenticationType,
-        clientId: connection.clientId,
-        tenantId: connection.tenantId,
+        clientId: connection.clientId?.trim() || undefined,
+        tenantId: connection.tenantId?.trim() || undefined,
         enabledForPowerPlatformAPI: false,
         powerPlatformAccessToken: undefined,
         powerPlatformTokenExpiry: undefined,
@@ -177,8 +186,6 @@ export type NormalizedConnection =
     | (Connection & {
           connectionType: "financeOperations";
           authenticationType: "interactive" | "clientSecret";
-          clientId: string;
-          tenantId: string;
           enabledForPowerPlatformAPI: false;
           powerPlatformAccessToken?: never;
           powerPlatformTokenExpiry?: never;

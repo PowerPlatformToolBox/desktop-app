@@ -1,3 +1,4 @@
+import { getMicrosoftLoginClientId } from "../../../common/types/connection";
 import { getModalFeedbackScriptHelpers } from "../feedbackScript";
 
 export interface AddConnectionModalChannelIds {
@@ -13,10 +14,15 @@ export interface AddConnectionModalChannelIds {
  */
 export function getAddConnectionModalControllerScript(channels: AddConnectionModalChannelIds): string {
     const serializedChannels = JSON.stringify(channels);
+    const defaultClientIds = JSON.stringify({
+        dataverse: getMicrosoftLoginClientId({ connectionType: "dataverse" }),
+        financeOperations: getMicrosoftLoginClientId({ connectionType: "financeOperations" }),
+    }).replace(/</g, "\u003c");
     return `
 <script>
 (async () => {
     const CHANNELS = ${serializedChannels};
+    const DEFAULT_CLIENT_IDS = ${defaultClientIds};
     const modalBridge = window.modalBridge;
     if (!modalBridge) {
         console.warn("modalBridge API is unavailable");
@@ -241,14 +247,10 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
         const urlInput = document.getElementById("connection-url");
         if (urlInput) urlInput.placeholder = finops ? "https://your-environment.operations.dynamics.com" : "https://org.crm.dynamics.com";
         const tenantInput = document.getElementById("connection-tenant-id");
-        if (tenantInput) { tenantInput.required = finops; tenantInput.placeholder = finops ? "your-tenant-id" : "organizations"; }
-        const tenantLabel = document.getElementById("connection-tenant-id-label");
-        if (tenantLabel) tenantLabel.textContent = finops ? "Tenant ID (Required)" : "Tenant ID (Optional)";
-        if (interactiveClientIdInput) interactiveClientIdInput.placeholder = finops ? "your-app-client-id" : "51f81489-12ee-4a9e-aaae-a2591f45987d";
-        const clientHelp = document.getElementById("interactive-client-id-help");
-        if (clientHelp) clientHelp.textContent = finops ? "Enter your Entra application Client ID with Dynamics ERP delegated permissions." : "Override the default Azure AD App ID if needed. Leave empty to use the development app.";
+        if (tenantInput) { tenantInput.required = false; tenantInput.placeholder = "organizations"; }
+        if (interactiveClientIdInput) interactiveClientIdInput.placeholder = DEFAULT_CLIENT_IDS[finops ? "financeOperations" : "dataverse"];
         const tenantHelp = document.getElementById("interactive-tenant-id-help");
-        if (tenantHelp) tenantHelp.textContent = finops ? "Enter the tenant that owns your F&O environment." : "Defaults to organizations for multi-tenant authentication.";
+        if (tenantHelp) tenantHelp.textContent = finops ? "Optional. Enter the environment tenant ID if you need to sign into a specific tenant, such as when using a guest account." : "Defaults to organizations for multi-tenant authentication.";
         const authType = authTypeSelect?.value || "interactive";
         const showPowerPlatformApiOption = supportsPowerPlatformApi(authType);
         if (interactiveFields) interactiveFields.style.display = authType === "interactive" ? "flex" : "none";
@@ -266,7 +268,7 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
     };
 
     const updateAdditionalApiClientIdRequirement = () => {
-        const requiresClientId = isFinanceOperations() || isAdditionalApiEnabled();
+        const requiresClientId = isAdditionalApiEnabled();
 
         if (interactiveClientIdInput instanceof HTMLInputElement) {
             interactiveClientIdInput.required = requiresClientId;
@@ -276,7 +278,7 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
         }
 
         if (interactiveClientIdLabel) {
-            interactiveClientIdLabel.textContent = isFinanceOperations() ? "Client ID (Required)" : requiresClientId ? "Client ID (Required for additional APIs)" : "Client ID (Optional)";
+            interactiveClientIdLabel.textContent = requiresClientId ? "Client ID (Required for additional APIs)" : "Client ID (Optional)";
         }
         if (usernamePasswordClientIdLabel) {
             usernamePasswordClientIdLabel.textContent = requiresClientId ? "Client ID (Required for additional APIs)" : "Client ID (Optional)";

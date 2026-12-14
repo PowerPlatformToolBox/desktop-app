@@ -265,7 +265,8 @@ test("real token refresh and test-connection handlers preserve saved state on tr
         (globalThis as any).connectionAuthFixture.failToken = false;
     });
     const finance = {
-        ...original!,
+        environment: "Test" as const,
+        createdAt: "2026-10-07T00:00:00Z",
         id: "e2e-auth-finance",
         name: "Finance auth fixture",
         connectionType: "financeOperations" as const,

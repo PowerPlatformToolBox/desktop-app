@@ -89,7 +89,7 @@ Use `connectionType: "dataverse" | "financeOperations"`. This is separate from `
 - Model normalized connections as a discriminated union sharing common fields. F&O permits only `"interactive"` and `"clientSecret"` in the first release. Keep legacy Dataverse authentication behavior and connection-string parsing.
 - Update `isConnection`, create/update IPC validation, imports, CLI/MCP validation, and public safe connection types together. The current guard and import validator have different accepted authentication values; avoid adding another divergence.
 - Reuse `url` as the environment root. For F&O, accept an HTTPS root or a pasted `/data` or `/data/` URL and normalize it to the root. Reject credentials, query strings, fragments, entity paths, and unrelated paths. Do not impose a production-hostname suffix, because hosted development environments can differ.
-- F&O interactive connections require a configured client ID and tenant ID initially. Do not inherit the existing Dataverse fallback client ID without verifying its F&O permissions and redirect configuration.
+- F&O interactive connections default to the `organizations` authority and accept an explicit tenant override. F&O and Dataverse share a built-in Microsoft Login client ID. Desktop builds can override the F&O default through `PPTB_FINANCE_OPERATIONS_CLIENT_ID`. An explicitly entered client ID takes precedence.
 - F&O connections cannot enable Power Platform API access or Dataverse impersonation. Reject conflicting fields on create/update/import and hide these controls in the F&O form.
 - Changing product type should create a new connection. Editing URL, tenant, client, or credentials must invalidate cached MSAL clients, tokens, access checks, and metadata for that connection.
 
@@ -327,7 +327,7 @@ Run focused Jest/Playwright suites, declaration consumer checks, validation-pack
 
 ## Decisions to revisit after the spike
 
-1. Whether a maintained default F&O desktop app registration can replace user-supplied client IDs. Initial implementation requires explicit registration.
+1. The Dataverse default client ID was verified for F&O sign-in and is now shared. Builds and individual connections can override it for F&O.
 2. Whether metadata should be parsed for key-type validation and discovery helpers. Initial implementation returns raw CSDL and validates caller-supplied keys structurally.
 3. Whether mixed-product tools need per-slot restrictions. Initial implementation uses a tool-wide allow-list and API-level type checks.
 4. Whether certificate authentication, on-premises endpoints, company defaults, and custom services justify separate follow-up contracts.

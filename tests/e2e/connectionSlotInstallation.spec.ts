@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
@@ -84,6 +85,7 @@ test("registry archive install retains package slots over stale catalog counts a
 });
 
 test("local development and npm installation preserve typed definitions and reject malformed packages", async ({ electronApp, window }) => {
+    test.setTimeout(60_000);
     const paths = await electronApp.evaluate(() => ({ tools: process.env.PPTB_TEST_TOOLS_DIRECTORY! }));
     const directory = path.join(path.dirname(paths.tools), "local-typed-package");
     fs.mkdirSync(path.join(directory, "dist"), { recursive: true });
@@ -98,35 +100,71 @@ test("local development and npm installation preserve typed definitions and reje
     expect(
         await window.evaluate((tool) => globalThis.window.toolboxAPI.launchToolWindow(`${tool.id}-456-invalid`, tool, "e2e-finops", "e2e-dev-connection", ["e2e-finops", "e2e-dev-connection"]), local),
     ).toBe(false);
-    // Only the external package-manager process is simulated; real npm loading,
-    // feature validation, trusted installation IPC and tool-view launch remain.
-    await electronApp.evaluate((_electron, directory) => {
-        const childProcess: any = process.getBuiltinModule("child_process");
-        const { EventEmitter } = process.getBuiltinModule("events");
-        const fs = process.getBuiltinModule("fs");
-        const path = process.getBuiltinModule("path");
-        const original = childProcess.spawn;
-        childProcess.spawn = (command: string, args: string[], options: any) => {
-            if (args.includes("--version") && /pnpm|npm/.test(command)) {
-                const child: any = new EventEmitter();
-                child.stdout = new EventEmitter();
-                child.stderr = new EventEmitter();
-                process.nextTick(() => {
-                    child.stdout.emit("data", Buffer.from("10.0.0"));
-                    child.emit("close", 0);
-                });
-                return child;
-            }
-            if (!args.includes("e2e-local-slots") || !(args.includes("add") || args.includes("install"))) return original(command, args, options);
-            fs.cpSync(directory, path.join(process.env.PPTB_TEST_TOOLS_DIRECTORY!, "node_modules", "e2e-local-slots"), { recursive: true });
-            const child: any = new EventEmitter();
-            child.stdout = new EventEmitter();
-            child.stderr = new EventEmitter();
-            process.nextTick(() => child.emit("close", 0));
-            return child;
-        };
-    }, directory);
-    const npm = await window.evaluate(() => globalThis.window.toolboxAPI.installTool("e2e-local-slots"));
+    const packages = new Map(
+        (
+            [
+                ["e2e-local-slots", features],
+                ["e2e-malformed-npm-slots", { connections: { slots: [] } }],
+            ] as const
+        ).map(([name, packageFeatures]) => {
+            const archiveRoot = path.join(path.dirname(paths.tools), `npm-archive-${name}`);
+            const packageRoot = path.join(archiveRoot, "package");
+            fs.cpSync(directory, packageRoot, { recursive: true });
+            fs.writeFileSync(path.join(packageRoot, "package.json"), JSON.stringify({ name, version: "1.0.0", features: packageFeatures }));
+            const archive = path.join(archiveRoot, "package.tgz");
+            execFileSync("tar", ["-czf", archive, "-C", archiveRoot, "package"]);
+            const data = fs.readFileSync(archive);
+            return [String(name), { data, integrity: `sha512-${createHash("sha512").update(data).digest("base64")}` }] as const;
+        }),
+    );
+    const registry = createServer((request, response) => {
+        const pathname = request.url?.split("?")[0] ?? "";
+        const name = pathname.slice(1).replace(/\.tgz$/, "");
+        const fixture = packages.get(name);
+        if (!fixture) {
+            response.writeHead(404).end();
+            return;
+        }
+        if (pathname.endsWith(".tgz")) {
+            response.end(fixture.data);
+            return;
+        }
+        const address = registry.address();
+        if (!address || typeof address === "string") throw new Error("Package registry missing");
+        response.setHeader("content-type", "application/json");
+        response.end(
+            JSON.stringify({
+                name,
+                "dist-tags": { latest: "1.0.0" },
+                time: { "1.0.0": "2024-01-01T00:00:00.000Z" },
+                versions: {
+                    "1.0.0": {
+                        name,
+                        version: "1.0.0",
+                        dist: { tarball: `http://127.0.0.1:${address.port}/${name}.tgz`, integrity: fixture.integrity },
+                    },
+                },
+            }),
+        );
+    });
+    await new Promise<void>((resolve) => registry.listen(0, "127.0.0.1", resolve));
+    const address = registry.address();
+    if (!address || typeof address === "string") throw new Error("Package registry missing");
+    const npm = await (async () => {
+        try {
+            const registryUrl = `http://127.0.0.1:${address.port}/`;
+            fs.writeFileSync(path.join(paths.tools, ".npmrc"), `registry=${registryUrl}\n`);
+            await electronApp.evaluate((_electron, url) => {
+                process.env.PNPM_CONFIG_REGISTRY = url;
+                process.env.npm_config_registry = url;
+            }, registryUrl);
+            const installed = await window.evaluate(() => globalThis.window.toolboxAPI.installTool("e2e-local-slots"));
+            await expect(window.evaluate(() => globalThis.window.toolboxAPI.installTool("e2e-malformed-npm-slots"))).rejects.toThrow("1 to 10");
+            return installed;
+        } finally {
+            await new Promise<void>((resolve, reject) => registry.close((error) => (error ? reject(error) : resolve())));
+        }
+    })();
     expect(npm).toMatchObject({ id: "npm-e2e-local-slots", features });
     expect(
         await window.evaluate((tool) => globalThis.window.toolboxAPI.launchToolWindow(`${tool.id}-123-valid`, tool, "e2e-dev-connection", "e2e-finops", ["e2e-dev-connection", "e2e-finops"]), npm),
@@ -160,14 +198,4 @@ test("local development and npm installation preserve typed definitions and reje
         expect(error).toContain(message);
         expect(await window.evaluate(() => globalThis.window.toolboxAPI.getOpenToolWindows())).toHaveLength(2);
     }
-    fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify({ name: "e2e-local-slots", version: "1.0.0", features: { connections: { slots: [] } } }));
-    const invalidNpm = await window.evaluate(async () => {
-        try {
-            await globalThis.window.toolboxAPI.installTool("e2e-local-slots");
-            return "";
-        } catch (error) {
-            return (error as Error).message;
-        }
-    });
-    expect(invalidNpm).toContain("1 to 10");
 });

@@ -18,7 +18,7 @@ import * as https from "https";
 import * as path from "path";
 import { EVENT_CHANNELS } from "../../common/ipc/channels";
 import { logError, logInfo, logWarn } from "../../common/logger";
-import { assertDataverseConnection, Connection, normalizeConnection } from "../../common/types";
+import { assertDataverseConnection, Connection, getMicrosoftLoginClientId, normalizeConnection } from "../../common/types";
 import { DATAVERSE_API_VERSION } from "../constants";
 import { BrowserManager } from "./browserManager";
 import { EncryptionManager } from "./encryptionManager";
@@ -412,7 +412,7 @@ export class AuthManager {
      */
     async authenticateInteractive(connection: Connection): Promise<{ accessToken: string; refreshToken?: string; expiresOn: Date; msalAccountId?: string; scopes?: string[] }> {
         connection = normalizeConnection(connection);
-        const clientId = connection.clientId || "51f81489-12ee-4a9e-aaae-a2591f45987d"; // Default Azure CLI client ID
+        const clientId = getMicrosoftLoginClientId(connection);
         const tenantId = connection.tenantId || "organizations"; // Use 'organizations' for work/school accounts only
         const msalApp = this.getMsalApp(connection.id, clientId, tenantId);
 
@@ -1038,7 +1038,7 @@ export class AuthManager {
      */
     private async findMsalAccount(connection: Connection): Promise<AccountInfo | undefined> {
         try {
-            const clientId = connection.clientId || "51f81489-12ee-4a9e-aaae-a2591f45987d";
+            const clientId = getMicrosoftLoginClientId(connection);
             const tenantId = connection.tenantId || "organizations";
             const msalApp = this.getMsalApp(connection.id, clientId, tenantId);
 
@@ -1067,7 +1067,7 @@ export class AuthManager {
      */
     async acquireTokenSilently(connection: Connection, forceRefresh: boolean = false): Promise<{ accessToken: string; expiresOn: Date }> {
         connection = normalizeConnection(connection);
-        const clientId = connection.clientId || "51f81489-12ee-4a9e-aaae-a2591f45987d";
+        const clientId = getMicrosoftLoginClientId(connection);
         const tenantId = connection.tenantId || "organizations"; // Use 'organizations' for work/school accounts only
         const msalApp = this.getMsalApp(connection.id, clientId, tenantId);
         // Use user_impersonation scope for username/password flow (delegated access only)

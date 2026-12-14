@@ -52,7 +52,7 @@ describe("ToolManager package installation", () => {
 
         expect(spawnMock).toHaveBeenCalledTimes(2);
         expect(spawnMock).toHaveBeenNthCalledWith(1, "pnpm", ["--version"], { env: expect.objectContaining({ PATH: expect.any(String) }) });
-        expect(spawnMock).toHaveBeenNthCalledWith(2, "pnpm", ["add", packageName, "--dir", toolsDirectory, "--no-optional", "--prod"], {
+        expect(spawnMock).toHaveBeenNthCalledWith(2, "pnpm", ["add", packageName, "--dir", toolsDirectory, "--no-optional"], {
             env: expect.objectContaining({ PATH: expect.any(String) }),
         });
     });
@@ -74,7 +74,7 @@ describe("ToolManager package installation", () => {
         await new ToolManager(toolsDirectory).installToolForDebug(packageName);
 
         const [, args, options] = spawnMock.mock.calls[1];
-        expect(args).toEqual(["add", packageName, "--dir", toolsDirectory, "--no-optional", "--prod"]);
+        expect(args).toEqual(["add", packageName, "--dir", toolsDirectory, "--no-optional"]);
         expect(options?.shell).not.toBe(true);
     });
 

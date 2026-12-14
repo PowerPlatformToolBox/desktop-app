@@ -605,7 +605,7 @@ export class ToolManager extends EventEmitter {
             // Build command based on package manager
             const args =
                 pkgManager.name === "pnpm"
-                    ? ["add", packageName, "--dir", this.toolsDirectory, "--no-optional", "--prod"]
+                    ? ["add", packageName, "--dir", this.toolsDirectory, "--no-optional"]
                     : ["install", packageName, "--prefix", this.toolsDirectory, "--no-optional", "--production"];
 
             // cross-spawn handles Windows .cmd shims and escapes arguments without shell: true.

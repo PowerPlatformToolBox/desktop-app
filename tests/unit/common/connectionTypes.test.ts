@@ -1,4 +1,4 @@
-import { isConnection, normalizeConnection, normalizeFinanceOperationsUrl, resolveConnectionType, type Connection } from "../../../src/common/types/connection";
+import { getMicrosoftLoginClientId, isConnection, normalizeConnection, normalizeFinanceOperationsUrl, resolveConnectionType, type Connection } from "../../../src/common/types/connection";
 import { isConnectionCompatible, resolveSupportedConnectionTypes } from "../../../src/common/connectionCompatibility";
 
 const legacy: Connection = {
@@ -57,12 +57,33 @@ describe("connection product contracts", () => {
         expect(() => normalizeConnection({ ...finops, authenticationType })).toThrow("authentication only");
     });
 
-    it.each([{ clientId: undefined }, { tenantId: " " }, { enabledForPowerPlatformAPI: true }, { powerPlatformAccessToken: "token" }, { scopesForPowerPlatformAPI: [] }])(
-        "rejects invalid F&O configuration %p",
-        (overrides) => {
-            expect(isConnection({ ...finops, ...overrides })).toBe(false);
-        },
-    );
+    it.each([{ enabledForPowerPlatformAPI: true }, { powerPlatformAccessToken: "token" }, { scopesForPowerPlatformAPI: [] }])("rejects invalid F&O configuration %p", (overrides) => {
+        expect(isConnection({ ...finops, ...overrides })).toBe(false);
+    });
+
+    it.each([{ clientId: undefined }, { tenantId: " " }])("requires explicit application and tenant IDs for client-secret authentication: %p", (overrides) => {
+        expect(isConnection({ ...finops, ...overrides, authenticationType: "clientSecret" })).toBe(false);
+    });
+
+    it("keeps Microsoft Login overrides optional in saved F&O records", () => {
+        const connection = normalizeConnection({ ...finops, clientId: undefined, tenantId: " " });
+        expect(connection.clientId).toBeUndefined();
+        expect(connection.tenantId).toBeUndefined();
+        expect(isConnection(connection)).toBe(true);
+    });
+
+    it("uses the shared default and gives F&O overrides precedence", () => {
+        const env = jest.replaceProperty(process, "env", { ...process.env, PPTB_FINANCE_OPERATIONS_CLIENT_ID: " configured-app " });
+        try {
+            expect(getMicrosoftLoginClientId({ ...finops, clientId: undefined })).toBe("configured-app");
+            expect(getMicrosoftLoginClientId(finops)).toBe("app-id");
+            expect(getMicrosoftLoginClientId(legacy)).toBe("51f81489-12ee-4a9e-aaae-a2591f45987d");
+            env.replaceValue({ ...process.env, PPTB_FINANCE_OPERATIONS_CLIENT_ID: "" });
+            expect(getMicrosoftLoginClientId({ ...finops, clientId: undefined })).toBe(getMicrosoftLoginClientId(legacy));
+        } finally {
+            env.restore();
+        }
+    });
 
     it("normalizes F&O URLs and allows incomplete secret exports", () => {
         expect(normalizeConnection({ ...finops, authenticationType: "clientSecret" })).toMatchObject({

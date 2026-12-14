@@ -28,7 +28,7 @@ export function getEditConnectionModalView(isDarkTheme: boolean): ModalViewTempl
                 <option value="dataverse">Dataverse</option>
                 <option value="financeOperations">Dynamics 365 Finance &amp; Operations</option>
             </select>
-            <p class="helper-text" id="finance-operations-help" style="display: none">Use the HTTPS environment root or /data URL. Both authentication methods require your own Entra Client ID and Tenant ID. For Microsoft Login, register http://localhost as a mobile/desktop redirect URI and configure Dynamics ERP delegated permissions. For client secret, map the app to a user in F&amp;O with the required security roles.</p>
+            <p class="helper-text" id="finance-operations-help" style="display: none">Use the HTTPS environment root or /data URL. For Microsoft Login with your own app, register http://localhost as a mobile/desktop redirect URI and configure Dynamics ERP delegated permissions. Client-secret authentication requires a Client ID, Tenant ID and secret, plus an app-to-user mapping in F&amp;O.</p>
         </div>
         <div class="form-row-two-col">
             <div class="form-group">
