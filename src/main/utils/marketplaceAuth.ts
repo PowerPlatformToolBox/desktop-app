@@ -24,8 +24,11 @@ export const MARKETPLACE_SIGN_IN_REQUIRED_CODE = "PPTB_MARKETPLACE_SIGNIN_REQUIR
 /** Acquires a bearer token for an Entra-authenticated marketplace source. */
 export type MarketplaceTokenProvider = (source: MarketplaceSource, options: { interactive: boolean; tenantId?: string }) => Promise<string>;
 
-export function marketplaceSignInRequiredError(): Error & { code: string } {
-    return Object.assign(new Error("Sign-in required. Use the Sign in action on the Marketplace banner to authenticate this source."), { code: MARKETPLACE_SIGN_IN_REQUIRED_CODE });
+export function marketplaceSignInRequiredError(tenantId?: string): Error & { code: string } {
+    const message = tenantId
+        ? `Sign-in required. Set this marketplace source's Tenant ID to ${tenantId} in Settings, then use Sign in to authenticate in that tenant.`
+        : "Sign-in required. Use the Sign in action on the Marketplace banner to authenticate this source.";
+    return Object.assign(new Error(message), { code: MARKETPLACE_SIGN_IN_REQUIRED_CODE });
 }
 
 export function isMarketplaceSignInRequiredError(error: unknown): boolean {

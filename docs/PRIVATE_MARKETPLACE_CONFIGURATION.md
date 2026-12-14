@@ -318,6 +318,7 @@ This applies to all four download paths:
 - Entra authentication is only accepted for HTTPS Azure Blob Storage URLs (public, US Government, and China clouds), including when settings are imported or edited outside the UI.
 - Background registry and catalog loads only attempt **silent** token acquisition. When an interactive sign-in is needed, the marketplace shows a banner naming the source with a **Sign in** button; the browser only opens when the user selects it.
 - The signed-in account is persisted (encrypted) per source, so subsequent loads are silent.
+- If a guest account receives a challenge for a different tenant and silent authentication fails, the sign-in-required message identifies the Tenant ID to enter in Settings before signing in again.
 - The Extensions → Browse view shares the same source sign-in: signing in from the Marketplace banner also authenticates the extension catalog and extension downloads.
 - HTTP 403 after sign-in means the account lacks data-plane access — check the **Storage Blob Data Reader** role assignment.
 

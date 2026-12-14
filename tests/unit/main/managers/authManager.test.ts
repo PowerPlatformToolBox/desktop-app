@@ -112,3 +112,19 @@ describe("Authentication proxy routing", () => {
         expect(getAgentForUrl).toHaveBeenCalledWith(url);
     });
 });
+
+describe("Marketplace tenant challenges", () => {
+    it.each([false, true])("directs a guest to configure the challenged tenant when silent auth cannot complete (cached account: %s)", async (hasAccount) => {
+        const acquireTokenSilent = jest.fn().mockRejectedValue(new Error("interaction required"));
+        (PublicClientApplication as jest.Mock).mockImplementation(() => ({
+            getTokenCache: () => ({ getAllAccounts: async () => (hasAccount ? [{ homeAccountId: "guest" }] : []) }),
+            acquireTokenSilent,
+        }));
+        const manager = new AuthManager({} as BrowserManager, { getAgentForUrl: jest.fn() } as unknown as ProxyManager);
+
+        await expect(manager.acquireMarketplaceToken("source", { type: "entra", clientId: "client" }, { interactive: false, tenantId: "resource-tenant" })).rejects.toMatchObject({
+            code: "PPTB_MARKETPLACE_SIGNIN_REQUIRED",
+            message: expect.stringContaining("Set this marketplace source's Tenant ID to resource-tenant"),
+        });
+    });
+});

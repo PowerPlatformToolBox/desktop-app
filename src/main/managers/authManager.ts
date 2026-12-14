@@ -1250,6 +1250,7 @@ export class AuthManager {
 
     private async acquireScopedEntraToken(cacheKey: string, auth: { clientId: string; tenantId?: string }, scopes: string[], options: { interactive: boolean; tenantId?: string }): Promise<string> {
         const tenantId = options.tenantId || auth.tenantId || "organizations";
+        const signInTenant = options.tenantId && options.tenantId !== auth.tenantId ? options.tenantId : undefined;
         const msalApp = this.getMsalApp(`${cacheKey}:${auth.clientId}:${tenantId}`, auth.clientId, tenantId, true);
 
         const accounts = await msalApp.getTokenCache().getAllAccounts();
@@ -1259,11 +1260,11 @@ export class AuthManager {
                 const response = await msalApp.acquireTokenSilent({ account, scopes });
                 return response.accessToken;
             } catch {
-                if (!options.interactive) throw marketplaceSignInRequiredError();
+                if (!options.interactive) throw marketplaceSignInRequiredError(signInTenant);
                 logInfo(`[AuthManager] Silent token acquisition failed for ${cacheKey}; starting interactive login`);
             }
         } else if (!options.interactive) {
-            throw marketplaceSignInRequiredError();
+            throw marketplaceSignInRequiredError(signInTenant);
         }
 
         const port = await this.findAvailablePort();
