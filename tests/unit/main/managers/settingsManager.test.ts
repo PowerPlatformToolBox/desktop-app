@@ -191,7 +191,7 @@ describe("SettingsManager", () => {
         });
 
         it("keeps well-formed Entra auth configurations and drops malformed ones", () => {
-            const base = { type: "private" as const, url: "https://example.contoso.test/registry.json", enabled: true };
+            const base = { type: "private" as const, url: "https://contoso.blob.core.windows.net/tools/registry.json", enabled: true };
             manager.updateUserSettings({
                 marketplaceSources: [
                     { ...base, id: "with-auth", label: "With auth", auth: { type: "entra", clientId: "  client-1  ", tenantId: " tenant-1 " } },
@@ -204,6 +204,22 @@ describe("SettingsManager", () => {
             expect(sources.find((source) => source.id === "with-auth")?.auth).toEqual({ type: "entra", clientId: "client-1", tenantId: "tenant-1" });
             expect(sources.find((source) => source.id === "no-client")?.auth).toBeUndefined();
             expect(sources.find((source) => source.id === "wrong-type")?.auth).toBeUndefined();
+        });
+
+        it.each([
+            ["https://contoso.blob.core.windows.net/tools/registry.json", true],
+            ["https://contoso.blob.core.usgovcloudapi.net/tools/registry.json", true],
+            ["https://contoso.blob.core.chinacloudapi.cn/tools/registry.json", true],
+            ["http://contoso.blob.core.windows.net/tools/registry.json", false],
+            ["https://marketplace.example/registry.json", false],
+            ["https://contoso.blob.core.windows.net.attacker.example/registry.json", false],
+            ["https://attacker.example/contoso.blob.core.windows.net/registry.json", false],
+            ["https://user:password@contoso.blob.core.windows.net/tools/registry.json", false],
+        ])("enforces marketplace auth host restrictions for %s", (url, allowed) => {
+            manager.updateUserSettings({
+                marketplaceSources: [{ id: "secure-source", type: "private", label: "Secure source", enabled: true, url, auth: { type: "entra", clientId: "client" } }],
+            });
+            expect(!!manager.getMarketplaceSources().find((source) => source.id === "secure-source")?.auth).toBe(allowed);
         });
     });
 
