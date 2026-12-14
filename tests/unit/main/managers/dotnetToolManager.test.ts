@@ -413,6 +413,18 @@ describe("DotNetToolManager custom remote feeds", () => {
         expect(download).not.toHaveBeenCalled();
     });
 
+    test.each(["Bearer feed-token", "Basic dXNlcjpwYXQ="])("omits %s credentials from cross-host package base addresses", async (authorization) => {
+        const packageBase = "https://cdn.example/packages/";
+        const headers = { Authorization: authorization };
+        dependencies.feedAuth = jest.fn(async () => headers);
+        download.mockImplementation(async (url) => (url === feedUrl ? Buffer.from(JSON.stringify({ resources: [{ "@id": packageBase, "@type": "PackageBaseAddress/3.0.0" }] })) : packageBytes));
+
+        await new DotNetToolManager(root, dependencies).prepare(input);
+
+        expect(download).toHaveBeenNthCalledWith(1, feedUrl, expect.any(AbortSignal), headers);
+        expect(download).toHaveBeenNthCalledWith(2, `${packageBase}contoso.worker/1.2.0/contoso.worker.1.2.0.nupkg`, expect.any(AbortSignal), undefined);
+    });
+
     test("rejects a source URL that does not match the declaration", async () => {
         input.source = { kind: "remote-feed", url: "https://pkgs.dev.azure.com/other/_packaging/tools/nuget/v3/index.json" };
         await expect(new DotNetToolManager(root, dependencies).prepare(input)).rejects.toMatchObject({ code: "INVALID_REQUEST" });

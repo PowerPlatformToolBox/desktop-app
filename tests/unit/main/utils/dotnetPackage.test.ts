@@ -78,6 +78,17 @@ describe("dotnet package download", () => {
         expect(requests.map((entry) => entry.url.href)).toEqual(["https://api.nuget.org/x.nupkg", "https://cdn.example/x.nupkg"]);
     });
 
+    test.each(["https://feed.example/redirected.nupkg", "https://cdn.example/redirected.nupkg"])("restricts credentials across a redirect to %s", async (location) => {
+        const headers = { Authorization: "Bearer private-token" };
+        const { requests } = serve(status(302, { location }), ok("package bytes"));
+
+        await downloadDotNetPackage("https://feed.example/package.nupkg", { headers });
+
+        expect(requests[0].options.headers).toEqual(expect.objectContaining(headers));
+        if (new URL(location).host === "feed.example") expect(requests[1].options.headers).toEqual(expect.objectContaining(headers));
+        else expect(requests[1].options.headers).not.toHaveProperty("Authorization");
+    });
+
     test.each([
         ["an HTTP URL", "http://api.nuget.org/x.nupkg", [] as Responder[], "DOWNLOAD_FAILED"],
         ["a redirect to HTTP", "https://api.nuget.org/x.nupkg", [status(301, { location: "http://cdn.example/x.nupkg" })], "DOWNLOAD_FAILED"],

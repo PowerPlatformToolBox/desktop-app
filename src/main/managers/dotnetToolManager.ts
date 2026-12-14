@@ -391,8 +391,13 @@ export class DotNetToolManager {
             // Details are forwarded to telemetry; never include the private feed URL.
             throw new DotNetToolPreparationError("FEED_NOT_REGISTERED", undefined, "The worker's package feed is not registered. Add it under Settings before launching this worker.");
         }
-        const download = (url: string, maxBytes?: number): Promise<Buffer> =>
-            this.dependencies.download ? this.dependencies.download(url, signal, headers) : downloadDotNetPackage(url, { agentForUrl: this.dependencies.agentForUrl, signal, headers, maxBytes });
+        const download = (url: string, maxBytes?: number): Promise<Buffer> => {
+            const target = new URL(url);
+            const requestHeaders = target.protocol === "https:" && target.host === new URL(feedUrl).host ? headers : undefined;
+            return this.dependencies.download
+                ? this.dependencies.download(url, signal, requestHeaders)
+                : downloadDotNetPackage(url, { agentForUrl: this.dependencies.agentForUrl, signal, headers: requestHeaders, maxBytes });
+        };
         const serviceIndex = await download(feedUrl, 4 * 1024 * 1024);
         const packageUrl = dotNetPackageUrlFromServiceIndex(serviceIndex.toString("utf8"), packageId, packageVersion);
         try {
