@@ -12,7 +12,7 @@ import { loadExtensions } from "./extensionsManagement";
 // Track current sidebar
 let currentSidebarId: string | null = "tools";
 
-// Selector for text entry elements within the sidebar to detect focus. 
+// Selector for text entry elements within the sidebar to detect focus.
 const TEXT_ENTRY_SELECTOR = "input:not([type='checkbox']):not([type='radio']):not([type='button']):not([type='submit']), textarea, select, [contenteditable='true']";
 
 const hoverExpand = new SidebarHoverExpandController({
