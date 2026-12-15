@@ -33,7 +33,7 @@ import {
 } from "./browserWindowModals";
 
 type ConnectionEnvironment = "Dev" | "Test" | "UAT" | "Production";
-type ConnectionAuthenticationType = "interactive" | "clientSecret" | "usernamePassword" | "connectionString" | "external";
+type ConnectionAuthenticationType = Connection["authenticationType"];
 
 interface ConnectionFormPayload {
     id?: string;
@@ -41,6 +41,8 @@ interface ConnectionFormPayload {
     url?: string;
     environment?: ConnectionEnvironment;
     authenticationType?: ConnectionAuthenticationType;
+    azureIdentitySource?: Connection["azureIdentitySource"];
+    azureIdentityTenant?: string;
     clientId?: string;
     clientSecret?: string;
     tenantId?: string;
@@ -1268,9 +1270,9 @@ async function handleTestConnectionRequest(formPayload?: ConnectionFormPayload):
         const result = await window.toolboxAPI.connections.test(testConn);
         if (result.success) {
             if (editingConnectionId !== null) {
-                await setEditConnectionTestFeedback("Connection test succeeded.", "success");
+                await setEditConnectionTestFeedback(result.message || "Connection test succeeded.", "success");
             } else {
-                await setAddConnectionTestFeedback("Connection test succeeded.", "success");
+                await setAddConnectionTestFeedback(result.message || "Connection test succeeded.", "success");
             }
         } else {
             if (editingConnectionId !== null) {
@@ -1947,7 +1949,11 @@ function buildConnectionFromPayload(formPayload: ConnectionFormPayload, mode: "a
     connection.environmentColor = environmentColor;
     connection.categoryColor = categoryColor;
 
-    if (authenticationType === "clientSecret") {
+    if (authenticationType === "azureIdentity") {
+        connection.azureIdentitySource = formPayload.azureIdentitySource ?? "automatic";
+        connection.tenantId = connection.azureIdentitySource === "managedIdentity" ? undefined : sanitizeInput(formPayload.azureIdentityTenant) || undefined;
+        connection.url = connection.url.replace(/\/+$/, "");
+    } else if (authenticationType === "clientSecret") {
         connection.clientId = sanitizeInput(formPayload.clientId);
         connection.clientSecret = sanitizeInput(formPayload.clientSecret);
         connection.tenantId = sanitizeInput(formPayload.tenantId);
@@ -1996,6 +2002,7 @@ function normalizeEnvironment(value?: string): ConnectionEnvironment {
 function formatAuthType(authType: ConnectionAuthenticationType) {
     const labels: Record<string, string> = {
         interactive: "Microsoft Login",
+        azureIdentity: "Azure Identity",
         clientSecret: "Client Secret",
         usernamePassword: "Username/Password",
         connectionString: "Connection String",
@@ -2070,7 +2077,7 @@ function getBrowserIconPath(browserType: Connection["browserType"]): string | nu
 }
 
 function normalizeAuthenticationType(value?: string): ConnectionAuthenticationType {
-    if (value === "clientSecret" || value === "usernamePassword" || value === "connectionString") {
+    if (value === "azureIdentity" || value === "clientSecret" || value === "usernamePassword" || value === "connectionString") {
         return value;
     }
     return "interactive";

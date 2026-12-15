@@ -5,7 +5,20 @@
 /**
  * Authentication type for Dataverse connection
  */
-export type AuthenticationType = "interactive" | "clientSecret" | "usernamePassword" | "connectionString" | "external";
+export type AuthenticationType = "interactive" | "azureIdentity" | "clientSecret" | "usernamePassword" | "connectionString" | "external";
+
+export const azureIdentitySources = {
+    automatic: "Automatic",
+    managedIdentity: "Managed Identity",
+    azureCli: "Azure CLI",
+    azurePowerShell: "Azure PowerShell",
+    azureDeveloperCli: "Azure Developer CLI",
+};
+export type AzureIdentitySource = keyof typeof azureIdentitySources;
+
+export function isAzureIdentitySource(value: unknown): value is AzureIdentitySource {
+    return typeof value === "string" && Object.prototype.hasOwnProperty.call(azureIdentitySources, value);
+}
 
 /**
  * Prefix used for the IDs of connections supplied by extension connection providers.
@@ -40,6 +53,7 @@ export interface Connection {
     url: string;
     environment: "Dev" | "Test" | "UAT" | "Production";
     authenticationType: AuthenticationType;
+    azureIdentitySource?: AzureIdentitySource;
     clientId?: string;
     clientSecret?: string;
     tenantId?: string;
@@ -93,7 +107,11 @@ export function isConnection(obj: unknown): obj is Connection {
         typeof conn.name === "string" &&
         typeof conn.url === "string" &&
         (conn.environment === "Dev" || conn.environment === "Test" || conn.environment === "UAT" || conn.environment === "Production") &&
-        (conn.authenticationType === "interactive" || conn.authenticationType === "clientSecret" || conn.authenticationType === "usernamePassword" || conn.authenticationType === "external")
+        (conn.authenticationType === "interactive" ||
+            conn.authenticationType === "azureIdentity" ||
+            conn.authenticationType === "clientSecret" ||
+            conn.authenticationType === "usernamePassword" ||
+            conn.authenticationType === "external")
     );
 }
 

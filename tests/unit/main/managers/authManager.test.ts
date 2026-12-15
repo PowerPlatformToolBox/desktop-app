@@ -1,4 +1,6 @@
 import { ConfidentialClientApplication, INetworkModule, PublicClientApplication } from "@azure/msal-node";
+import { AzureCliCredential, AzurePowerShellCredential, ManagedIdentityCredential } from "@azure/identity";
+import type { Connection } from "../../../../src/common/types";
 import { EventEmitter } from "events";
 import * as https from "https";
 import { AuthManager } from "../../../../src/main/managers/authManager";
@@ -11,11 +13,26 @@ jest.mock("@azure/msal-node", () => ({
     LogLevel: { Warning: 2 },
 }));
 jest.mock("https", () => ({ request: jest.fn() }));
+jest.mock("@azure/identity", () => ({
+    AzureCliCredential: jest.fn(),
+    ManagedIdentityCredential: jest.fn(),
+    AzurePowerShellCredential: jest.fn(),
+    AzureDeveloperCliCredential: jest.fn(),
+}));
 jest.mock("../../../../src/common/logger", () => ({ logError: jest.fn(), logInfo: jest.fn(), logWarn: jest.fn() }));
 jest.mock("../../../../src/main/managers/browserManager", () => ({ BrowserManager: jest.fn() }));
 
 describe("Authentication proxy routing", () => {
     const getAgentForUrl = jest.fn();
+    let manager: AuthManager;
+    const identity: Connection = {
+        id: "identity",
+        name: "Development",
+        url: "https://dev.crm.dynamics.com",
+        authenticationType: "azureIdentity",
+        environment: "Dev",
+        createdAt: "",
+    };
     let internal: {
         createNetworkClient(): INetworkModule;
         getMsalApp(connectionId: string, clientId: string, tenantId: string): PublicClientApplication;
@@ -28,7 +45,7 @@ describe("Authentication proxy routing", () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
-        const manager = new AuthManager({} as BrowserManager, { getAgentForUrl } as unknown as ProxyManager);
+        manager = new AuthManager({} as BrowserManager, { getAgentForUrl } as unknown as ProxyManager);
         internal = manager as unknown as typeof internal;
         getAgentForUrl.mockReturnValue({ proxy: "configured-agent" });
         response = Object.assign(new EventEmitter(), { statusCode: 200, headers: { "content-type": "application/json", "set-cookie": ["first", "second"] } });
@@ -38,6 +55,41 @@ describe("Authentication proxy routing", () => {
             callback(response);
             return request;
         });
+    });
+
+    it("tests Dataverse access before reporting the successful Azure Identity source", async () => {
+        const getToken = jest.fn().mockResolvedValue({ token: "test-token", expiresOnTimestamp: Date.now() + 3600000 });
+        jest.mocked(ManagedIdentityCredential).mockImplementation(() => {
+            throw new Error("Unavailable");
+        });
+        (AzureCliCredential as jest.Mock).mockImplementation(() => ({ getToken }));
+        const who = jest.spyOn(internal, "makeAuthenticatedRequest").mockResolvedValue('{"UserId":"user"}');
+        await expect(manager.testConnection(identity)).resolves.toContain("Azure CLI");
+        expect(getToken).toHaveBeenCalledWith(`${identity.url}/.default`, expect.anything());
+        expect(who).toHaveBeenCalledWith(expect.stringMatching(/\/WhoAmI$/), "test-token");
+        who.mockResolvedValue("{}");
+        await expect(manager.testConnection(identity)).rejects.toThrow("Unable to verify identity");
+    });
+
+    it("does not fall back or expose SDK output after explicit source failure", async () => {
+        (AzureCliCredential as jest.Mock).mockImplementation(() => ({ getToken: jest.fn().mockRejectedValue(new Error("private SDK output")) }));
+        await expect(manager.testConnection({ ...identity, azureIdentitySource: "azureCli" })).rejects.toThrow(/^Azure Identity sign-in failed.\nAzure CLI: Run az login and check your tenant\.$/);
+        expect(ManagedIdentityCredential).not.toHaveBeenCalled();
+        expect(AzurePowerShellCredential).not.toHaveBeenCalled();
+    });
+
+    it("keeps the Dataverse source for optional APIs even when access is refused", async () => {
+        const getToken = jest
+            .fn()
+            .mockResolvedValueOnce({ token: "dataverse", expiresOnTimestamp: Date.now() + 3600000 })
+            .mockRejectedValue(new Error("denied"));
+        (ManagedIdentityCredential as jest.Mock).mockImplementation(() => ({ getToken }));
+        const who = jest.spyOn(internal, "makeAuthenticatedRequest").mockResolvedValue('{"UserId":"user"}');
+        await manager.authenticateAzureIdentity(identity);
+        expect(who).toHaveBeenCalledTimes(1);
+        await expect(manager.authenticateAzureIdentity(identity, "https://api.powerplatform.com")).rejects.toThrow("Managed Identity");
+        expect(getToken).toHaveBeenLastCalledWith("https://api.powerplatform.com/.default", expect.anything());
+        expect(AzureCliCredential).not.toHaveBeenCalled();
     });
 
     it("installs the proxy-aware transport on both MSAL client types", () => {

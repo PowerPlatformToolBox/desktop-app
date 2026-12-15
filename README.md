@@ -116,6 +116,8 @@
 - **🔒 Secure Tool Host**: VS Code Extension Host-inspired architecture for isolated tool execution
 - **🛡️ Per-Tool CSP**: Content Security Policy configuration with user consent for external resource access
 - **🔗 Dataverse Connections**: Create and manage connections to Dataverse environments
+  - Choose **Azure Identity** to use an existing sign-in without saving a password or client secret. **Automatic** tries Managed Identity, Azure CLI, Azure PowerShell, then Azure Developer CLI. Select a specific source to prevent fallback. Managed Identity uses its own tenant.
+  - **Test Connection** checks Dataverse with `WhoAmI`. Power Platform, Azure Resource Manager and Microsoft Graph are separate opt-ins. They use the selected source's existing permissions, not a new interactive consent flow. A successful Dataverse test does not guarantee access to those APIs.
 - **⚙️ Settings Management**:
     - User settings for the ToolBox application
     - Individual tool-specific settings

@@ -1028,7 +1028,7 @@ class ToolBoxApp {
             // Similar to DataverseManager, we proactively refresh tokens expiring within 5 minutes
             let tokenState: "valid" | "needs-refresh" | "needs-auth" = "needs-auth";
 
-            if (connection.accessToken && connection.tokenExpiry) {
+            if (connection.authenticationType !== "azureIdentity" && connection.accessToken && connection.tokenExpiry) {
                 const expiryDate = new Date(connection.tokenExpiry);
 
                 // Validate date parsing
@@ -1117,6 +1117,10 @@ class ToolBoxApp {
                 let authResult: { accessToken: string; refreshToken?: string; expiresOn: Date; msalAccountId?: string };
 
                 switch (connection.authenticationType) {
+                    case "azureIdentity":
+                        this.connectionsManager.clearConnectionTokens(id);
+                        authResult = await this.authManager.authenticateAzureIdentity({ ...connection, accessToken: undefined });
+                        break;
                     case "interactive":
                         authResult = await this.authManager.authenticateInteractive(connection);
                         break;
@@ -1154,8 +1158,8 @@ class ToolBoxApp {
         // Test connection handler
         ipcMain.handle(CONNECTION_CHANNELS.TEST_CONNECTION, async (_, connection) => {
             try {
-                await this.authManager.testConnection(connection);
-                return { success: true };
+                const result = await this.authManager.testConnection(connection);
+                return typeof result === "string" ? { success: true, message: result } : { success: true };
             } catch (error) {
                 return { success: false, error: (error as Error).message };
             }
@@ -1237,6 +1241,13 @@ class ToolBoxApp {
                 // Extension-provided connections are refreshed by their provider
                 if (connection.authenticationType === "external") {
                     await this.connectionsManager.authenticateExternalConnection(connectionId, "refresh");
+                    this.notifiedExpiredTokens.clear();
+                    this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { id: connectionId, tokenRefreshed: true });
+                    return { success: true };
+                }
+
+                if (connection.authenticationType === "azureIdentity") {
+                    this.connectionsManager.updateConnectionTokens(connectionId, await this.authManager.authenticateAzureIdentity(connection));
                     this.notifiedExpiredTokens.clear();
                     this.api.emitEvent(ToolBoxEvent.CONNECTION_UPDATED, { id: connectionId, tokenRefreshed: true });
                     return { success: true };

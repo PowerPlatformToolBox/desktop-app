@@ -78,6 +78,7 @@ export function getSelectMultiConnectionModalControllerScript(
     const formatAuthType = (authType) => {
         const labels = {
             interactive: "Microsoft Login",
+            azureIdentity: "Azure Identity",
             clientSecret: "Client Secret",
             usernamePassword: "Username/Password",
             external: "Extension"
@@ -600,7 +601,7 @@ function getConnectionSlotsModalControllerScript(
     const SORT_OPTIONS = new Set(["last-used", "name-asc", "name-desc", "environment"]);
     const sanitizeSortOption = (value) => value && SORT_OPTIONS.has(value) ? value : DEFAULT_SORT_OPTION;
     const escapeHtml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-    const formatAuthType = (authType) => ({ interactive: "Microsoft Login", clientSecret: "Client Secret", usernamePassword: "Username/Password", external: "Extension" }[authType] || authType);
+    const formatAuthType = (authType) => ({ interactive: "Microsoft Login", azureIdentity: "Azure Identity", clientSecret: "Client Secret", usernamePassword: "Username/Password", external: "Extension" }[authType] || authType);
 ${sortingUtilities}
 
     const renderRail = () => {

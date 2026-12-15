@@ -69,6 +69,7 @@ export function getSelectConnectionModalControllerScript(
     const formatAuthType = (authType) => {
         const labels = {
             interactive: "Microsoft Login",
+            azureIdentity: "Azure Identity",
             clientSecret: "Client Secret",
             usernamePassword: "Username/Password",
             external: "Extension"

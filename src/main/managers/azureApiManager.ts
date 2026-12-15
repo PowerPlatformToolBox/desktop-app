@@ -5,6 +5,7 @@ import { azureError, isAzureError, subscriptionScope, validAzurePermissions } fr
 import { logWarn } from "../../common/logger";
 import type { Connection } from "../../common/types";
 import type { AuthManager } from "./authManager";
+import { identityAccount } from "./azureIdentity";
 import type { ConnectionsManager } from "./connectionsManager";
 import type { ProxyManager } from "./proxyManager";
 
@@ -223,7 +224,7 @@ export class AzureApiManager {
 
     private async state(connection: Connection, resource: AzureAPI.Resource, key: string): Promise<AzureAPI.ConnectionState> {
         const enabled = (resource === "arm" ? connection.enabledForAzureAPI : connection.enabledForGraphAPI) === true;
-        const application = connection.authenticationType === "clientSecret";
+        const application = connection.authenticationType === "clientSecret" || (connection.authenticationType === "azureIdentity" && identityAccount(connection.accessToken)?.application);
         const account = await this.auth.getAzureAccount(connection);
         const signedIn = !!connection.accessToken && account !== null;
         return {
