@@ -16,7 +16,17 @@ import {
     ToolSettings,
     UserSettings,
 } from "../../common/types";
-import { buildPreviewFeatureFlags, isValidColorBorderThickness, MAX_COLOR_BORDER_THICKNESS, MIN_COLOR_BORDER_THICKNESS } from "../../common/types/settings";
+import {
+    buildPreviewFeatureFlags,
+    DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    isValidColorBorderThickness,
+    isValidSidebarHoverCollapseDelay,
+    MAX_COLOR_BORDER_THICKNESS,
+    MAX_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    MIN_COLOR_BORDER_THICKNESS,
+    MIN_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    SIDEBAR_HOVER_COLLAPSE_DELAY_STEP,
+} from "../../common/types/settings";
 import { AZURE_BLOB_BASE_URL } from "../constants";
 
 /**
@@ -63,6 +73,8 @@ export class SettingsManager {
                 connectionsSort: "last-used",
                 restoreSessionOnStartup: true, // Reopen previously open tools on app start
                 enableConnectionDoubleClickConnect: false, // Require explicit opt-in for double-click connect behavior
+                expandSidebarOnHover: false, // Opt-in: expand the collapsed sidebar while hovering activity bar icons
+                sidebarHoverCollapseDelay: DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY, // Seconds before a hover-expanded sidebar collapses
                 keepMcpServerRunning: false, // Auto-start MCP server when tools open/reopen
                 enablePreviewFeatures: false, // Show preview/experimental features in the UI
                 previewFeatures: buildPreviewFeatureFlags(), // Per-feature preview toggles
@@ -222,6 +234,9 @@ export class SettingsManager {
                 this.validateColorBorderThickness(key, settings[key]);
             }
         }
+        if (Object.prototype.hasOwnProperty.call(settings, "sidebarHoverCollapseDelay")) {
+            this.validateSidebarHoverCollapseDelay("sidebarHoverCollapseDelay", settings.sidebarHoverCollapseDelay);
+        }
 
         Object.entries(settings).forEach(([key, value]) => {
             if (key === "marketplaceSources" && Array.isArray(value)) {
@@ -255,6 +270,7 @@ export class SettingsManager {
      */
     setSetting<K extends keyof UserSettings>(key: K, value: UserSettings[K]): void {
         this.validateColorBorderThickness(key, value);
+        this.validateSidebarHoverCollapseDelay(key, value);
 
         if (key === "sentryTelemetryConsent") {
             this.setSentryTelemetryConsent(normalizeTelemetryConsent(value));
@@ -272,6 +288,12 @@ export class SettingsManager {
     private validateColorBorderThickness(key: keyof UserSettings, value: unknown): void {
         if ((key === "categoryColorThickness" || key === "environmentColorThickness") && !isValidColorBorderThickness(value)) {
             throw new RangeError(`${key} must be a whole number between ${MIN_COLOR_BORDER_THICKNESS} and ${MAX_COLOR_BORDER_THICKNESS} pixels.`);
+        }
+    }
+
+    private validateSidebarHoverCollapseDelay(key: keyof UserSettings, value: unknown): void {
+        if (key === "sidebarHoverCollapseDelay" && !isValidSidebarHoverCollapseDelay(value)) {
+            throw new RangeError(`${key} must be between ${MIN_SIDEBAR_HOVER_COLLAPSE_DELAY} and ${MAX_SIDEBAR_HOVER_COLLAPSE_DELAY} seconds, in ${SIDEBAR_HOVER_COLLAPSE_DELAY_STEP}s steps.`);
         }
     }
 

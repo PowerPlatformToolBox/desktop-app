@@ -44,7 +44,7 @@ import { applyPreviewFeaturesVisibility, normalizePreviewFeatureFlags } from "./
 import { openReportConcernModal } from "./reportConcernModal";
 import { applyRendererSentryConsent } from "./sentryRuntime";
 import { openSettingsTab } from "./settingsManagement";
-import { switchSidebar } from "./sidebarManagement";
+import { applySidebarHoverSettings, initializeSidebarHoverExpand, switchSidebar } from "./sidebarManagement";
 import { handleTerminalClosed, handleTerminalCommandCompleted, handleTerminalCreated, handleTerminalError, handleTerminalOutput, setupTerminalPanel } from "./terminalManagement";
 import { applyDebugMenuVisibility, applyTerminalFont, applyTheme } from "./themeManagement";
 import { initializeTitlebar } from "./titlebarManagement";
@@ -285,6 +285,9 @@ function setupActivityBar(): void {
             }
         });
     });
+
+    // Hover-to-expand listeners (inactive until the "Expand Sidebar on Hover" setting is on)
+    initializeSidebarHoverExpand();
 
     // Settings button opens a tab instead of a sidebar panel
     const settingsActivityBtn = document.getElementById("settings-activity-btn");
@@ -772,6 +775,7 @@ async function loadInitialSettings(): Promise<void> {
         settings.categoryColorThickness ?? DEFAULT_CATEGORY_COLOR_THICKNESS,
         settings.environmentColorThickness ?? DEFAULT_ENVIRONMENT_COLOR_THICKNESS,
     );
+    applySidebarHoverSettings(settings.expandSidebarOnHover ?? false, settings.sidebarHoverCollapseDelay);
 }
 
 /**

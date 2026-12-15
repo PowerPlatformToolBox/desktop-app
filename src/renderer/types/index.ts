@@ -63,6 +63,8 @@ export interface SettingsState {
     notificationDuration?: number;
     restoreSessionOnStartup?: boolean;
     enableConnectionDoubleClickConnect?: boolean;
+    expandSidebarOnHover?: boolean;
+    sidebarHoverCollapseDelay?: number;
     showCategoryColor?: boolean;
     showEnvironmentColor?: boolean;
     categoryColorThickness?: number;

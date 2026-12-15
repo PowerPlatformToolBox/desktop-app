@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 
 import { normalizeTelemetryConsent } from "../../../../src/common/telemetryConsent";
-import { MarketplaceSource } from "../../../../src/common/types";
+import { MarketplaceSource, MAX_SIDEBAR_HOVER_COLLAPSE_DELAY, MIN_SIDEBAR_HOVER_COLLAPSE_DELAY, SIDEBAR_HOVER_COLLAPSE_DELAY_STEP } from "../../../../src/common/types";
 import { SettingsManager } from "../../../../src/main/managers/settingsManager";
 
 // electron-store is replaced by the manual mock at tests/__mocks__/electron-store.ts
@@ -22,6 +22,8 @@ describe("SettingsManager", () => {
             expect(settings.theme).toBe("system");
             expect(settings.autoUpdate).toBe(true);
             expect(settings.enableConnectionDoubleClickConnect).toBe(false);
+            expect(settings.expandSidebarOnHover).toBe(false);
+            expect(settings.sidebarHoverCollapseDelay).toBe(1);
             expect(settings.installedTools).toEqual([]);
             expect(settings.favoriteTools).toEqual([]);
             expect(settings.sentryTelemetryConsent).toBeNull();
@@ -99,6 +101,40 @@ describe("SettingsManager", () => {
             // Exercise malformed values that can arrive from untyped IPC callers.
             expect(() => manager.setSetting(key, value as never)).toThrow(RangeError);
             expect(manager.getSetting(key)).toBe(5);
+        });
+    });
+
+    describe("sidebarHoverCollapseDelay validation", () => {
+        it.each([0, 0.25, 1, 2.75, 5])("persists valid delay %s through both write paths", (value) => {
+            manager.updateUserSettings({ expandSidebarOnHover: true, sidebarHoverCollapseDelay: value });
+            expect(manager.getUserSettings().expandSidebarOnHover).toBe(true);
+            expect(manager.getUserSettings().sidebarHoverCollapseDelay).toBe(value);
+            manager.setSetting("sidebarHoverCollapseDelay", value);
+            expect(manager.getSetting("sidebarHoverCollapseDelay")).toBe(value);
+        });
+
+        it.each([5.25, 6, 10, -0.25, -1, 1.1, 0.3, NaN, Infinity, -Infinity, "1", null, undefined])("rejects invalid delay %s without changing settings", (value) => {
+            manager.setSetting("sidebarHoverCollapseDelay", 2);
+
+            expect(() => manager.updateUserSettings({ theme: "dark", sidebarHoverCollapseDelay: value as never })).toThrow(/must be between 0 and 5 seconds/);
+            expect(manager.getSetting("theme")).toBe("system");
+            expect(manager.getSetting("sidebarHoverCollapseDelay")).toBe(2);
+
+            expect(() => manager.setSetting("sidebarHoverCollapseDelay", value as never)).toThrow(RangeError);
+            expect(manager.getSetting("sidebarHoverCollapseDelay")).toBe(2);
+        });
+
+        it("accepts every step from the minimum to the maximum and rejects values between steps", () => {
+            const stepCount = Math.round((MAX_SIDEBAR_HOVER_COLLAPSE_DELAY - MIN_SIDEBAR_HOVER_COLLAPSE_DELAY) / SIDEBAR_HOVER_COLLAPSE_DELAY_STEP);
+            for (let index = 0; index <= stepCount; index++) {
+                const value = MIN_SIDEBAR_HOVER_COLLAPSE_DELAY + index * SIDEBAR_HOVER_COLLAPSE_DELAY_STEP;
+                manager.setSetting("sidebarHoverCollapseDelay", value);
+                expect(manager.getSetting("sidebarHoverCollapseDelay")).toBe(value);
+                if (index < stepCount) {
+                    expect(() => manager.setSetting("sidebarHoverCollapseDelay", value + SIDEBAR_HOVER_COLLAPSE_DELAY_STEP / 2)).toThrow(RangeError);
+                }
+            }
+            expect(() => manager.setSetting("sidebarHoverCollapseDelay", MAX_SIDEBAR_HOVER_COLLAPSE_DELAY + SIDEBAR_HOVER_COLLAPSE_DELAY_STEP)).toThrow(RangeError);
         });
     });
 
