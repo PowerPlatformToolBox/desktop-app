@@ -1,4 +1,5 @@
 import { getModalFeedbackScriptHelpers } from "../feedbackScript";
+import { azureIdentityController } from "../azureIdentity";
 
 export interface AddConnectionModalChannelIds {
     submit: string;
@@ -24,6 +25,7 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
     }
 
     const authTypeSelect = document.getElementById("connection-authentication-type");
+    ${azureIdentityController}
     const interactiveFields = document.getElementById("interactive-fields");
     const clientSecretFields = document.getElementById("client-secret-fields");
     const usernamePasswordFields = document.getElementById("username-password-fields");
@@ -86,7 +88,7 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
     };
 
     const shouldShowConfigureFooter = () => {
-        return Boolean(getCurrentClientId()) || isAdditionalApiEnabled();
+        return authTypeSelect.value !== "azureIdentity" && (Boolean(getCurrentClientId()) || isAdditionalApiEnabled());
     };
 
     const isPowerPlatformApiEnabled = () => {
@@ -223,7 +225,8 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
 
     const updateAuthVisibility = () => {
         const authType = authTypeSelect?.value || "interactive";
-        const showPowerPlatformApiOption = supportsPowerPlatformApi(authType);
+        updateIdentityFields();
+        const showPowerPlatformApiOption = authType === "azureIdentity" || supportsPowerPlatformApi(authType);
         if (interactiveFields) interactiveFields.style.display = authType === "interactive" ? "flex" : "none";
         if (clientSecretFields) clientSecretFields.style.display = authType === "clientSecret" ? "flex" : "none";
         if (usernamePasswordFields) usernamePasswordFields.style.display = authType === "usernamePassword" ? "flex" : "none";
@@ -368,6 +371,8 @@ export function getAddConnectionModalControllerScript(channels: AddConnectionMod
         url: getInputValue("connection-url"),
         environment: (document.getElementById("connection-environment")?.value) || "Dev",
         authenticationType: authTypeSelect?.value || "interactive",
+        azureIdentitySource: identitySource.value,
+        azureIdentityTenant: identitySource.value === "managedIdentity" ? "" : identityTenant.value.trim(),
         clientId: getInputValue("connection-client-id"),
         clientSecret: getInputValue("connection-client-secret"),
         tenantId: getInputValue("connection-tenant-id-cs"),

@@ -75,6 +75,7 @@ export function getSelectConnectionModalView(isDarkTheme: boolean, toolName?: st
                     <select id="select-connection-auth-filter" class="modal-filter-select">
                         <option value="">All Auth Types</option>
                         <option value="interactive">Microsoft Login</option>
+                        <option value="azureIdentity">Azure Identity</option>
                         <option value="clientSecret">Client Secret</option>
                         <option value="usernamePassword">Username/Password</option>
                     </select>

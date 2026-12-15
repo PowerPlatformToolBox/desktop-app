@@ -186,6 +186,15 @@ export class DataverseManager {
             return { connection: result.connection, accessToken: result.accessToken };
         }
 
+        if (connection.authenticationType === "azureIdentity") {
+            if (connection.accessToken && connection.tokenExpiry && Date.parse(connection.tokenExpiry) > Date.now() + 300000) {
+                return { connection, accessToken: connection.accessToken };
+            }
+            const result = await this.authManager.authenticateAzureIdentity(connection);
+            this.connectionsManager.updateConnectionTokens(connectionId, result);
+            return { connection, accessToken: result.accessToken };
+        }
+
         // Strategy 1: Interactive auth with MSAL account - use silent token acquisition
         // MSAL automatically handles token refresh if expired (no local server needed for refresh)
         if (connection.authenticationType === "interactive" && connection.msalAccountId) {

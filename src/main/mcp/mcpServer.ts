@@ -692,6 +692,9 @@ export class McpServerManager {
         let authResult: { accessToken: string; refreshToken?: string; expiresOn: Date; msalAccountId?: string } | null;
 
         switch (connection.authenticationType) {
+            case "azureIdentity":
+                authResult = await this.authManager.authenticateAzureIdentity(connection);
+                break;
             case "clientSecret":
                 authResult = await this.authManager.authenticateClientSecret(connection);
                 break;

@@ -1,4 +1,5 @@
 import { getModalStyles } from "../sharedStyles";
+import { azureIdentityFields } from "../azureIdentity";
 
 export interface ModalViewTemplate {
     styles: string;
@@ -31,6 +32,7 @@ export function getEditConnectionModalView(isDarkTheme: boolean): ModalViewTempl
                 <label for="connection-authentication-type">Authentication Type</label>
                 <select id="connection-authentication-type" class="modal-input">
                     <option value="interactive">Microsoft Login (OAuth)</option>
+                    <option value="azureIdentity">Azure Identity</option>
                     <option value="clientSecret">Client ID/Secret</option>
                     <option value="usernamePassword">Username/Password</option>
                     <option value="connectionString">Connection String</option>
@@ -128,6 +130,7 @@ export function getEditConnectionModalView(isDarkTheme: boolean): ModalViewTempl
                 <p class="helper-text">Select a browser profile to use. Profiles will be loaded when you select a browser above.</p>
             </div>
             <div class="auth-fields-column">
+                ${azureIdentityFields}
                 <div id="interactive-fields" class="field-group" style="display: none">
                     <span class="section-label">Microsoft Login Options</span>
                     <label for="connection-username">Username / Email (Optional)</label>
