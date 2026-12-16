@@ -196,7 +196,6 @@ export interface UserSettings {
     showEnvironmentColor?: boolean; // Show/hide the environment color border around the tool panel
     categoryColorThickness?: number; // Thickness in pixels of the category color border under the tab
     environmentColorThickness?: number; // Thickness in pixels of the environment color border around the tool panel
-    // Sidebar
     expandSidebarOnHover?: boolean; // Expand the collapsed sidebar while hovering its activity bar icons
     sidebarHoverCollapseDelay?: number; // Seconds a hover-expanded sidebar stays open after the pointer leaves it
     mcpAccessToken?: string; // Access token for local MCP server authentication

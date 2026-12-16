@@ -18,13 +18,13 @@ import {
 } from "../../common/types";
 import {
     buildPreviewFeatureFlags,
-    DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY,
     isValidColorBorderThickness,
     isValidSidebarHoverCollapseDelay,
     MAX_COLOR_BORDER_THICKNESS,
-    MAX_SIDEBAR_HOVER_COLLAPSE_DELAY,
     MIN_COLOR_BORDER_THICKNESS,
     MIN_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    MAX_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY,
     SIDEBAR_HOVER_COLLAPSE_DELAY_STEP,
 } from "../../common/types/settings";
 import { AZURE_BLOB_BASE_URL } from "../constants";
@@ -73,7 +73,7 @@ export class SettingsManager {
                 connectionsSort: "last-used",
                 restoreSessionOnStartup: true, // Reopen previously open tools on app start
                 enableConnectionDoubleClickConnect: false, // Require explicit opt-in for double-click connect behavior
-                expandSidebarOnHover: false, // Opt-in: expand the collapsed sidebar while hovering activity bar icons
+                expandSidebarOnHover: false, // Expand the collapsed sidebar while hovering activity bar icons
                 sidebarHoverCollapseDelay: DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY, // Seconds before a hover-expanded sidebar collapses
                 keepMcpServerRunning: false, // Auto-start MCP server when tools open/reopen
                 enablePreviewFeatures: false, // Show preview/experimental features in the UI
