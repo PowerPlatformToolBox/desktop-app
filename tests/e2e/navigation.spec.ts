@@ -243,6 +243,52 @@ test.describe("Navigation", () => {
         await expect(sidebar).not.toHaveClass(/collapsed/);
     });
 
+    test("expand sidebar on hover peeks the collapsed sidebar and collapses after the delay", async ({ electronApp, window }) => {
+        await window.locator("#settings-activity-btn").click();
+        const userDataPath = await electronApp.evaluate(({ app }) => app.getPath("userData"));
+        const readSettings = (): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(userDataPath, "user-settings.json"), "utf8"));
+        const expandOnHover = window.locator("#sidebar-expand-on-hover-check");
+        const collapseDelay = window.locator("#sidebar-hover-collapse-delay");
+
+        await expect(collapseDelay).toBeDisabled({ timeout: 10_000 });
+        await expect(collapseDelay).toHaveAttribute("min", "0");
+        await expect(collapseDelay).toHaveAttribute("max", "5");
+        await expect(collapseDelay).toHaveAttribute("step", "0.25");
+        await expandOnHover.check();
+        await expect(collapseDelay).toBeEnabled();
+        await collapseDelay.fill("0.75");
+        await window.locator("#sidebar-save-settings-btn").click();
+        await expect.poll(() => [readSettings().expandSidebarOnHover, readSettings().sidebarHoverCollapseDelay]).toEqual([true, 0.75]);
+
+        const sidebar = window.locator("#sidebar");
+        const toolsActivity = window.locator('[data-sidebar="tools"]');
+        const marketplaceActivity = window.locator('[data-sidebar="marketplace"]');
+        const moveAway = async (): Promise<void> => {
+            const { width, height } = await window.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+            await window.mouse.move(width - 50, height / 2);
+        };
+
+        await toolsActivity.click();
+        await expect(sidebar).toHaveClass(/collapsed/);
+        await moveAway();
+
+        // Hover peeks the panel, and it hides again after the delay.
+        await marketplaceActivity.hover();
+        await expect(sidebar).not.toHaveClass(/collapsed/);
+        await expect(window.locator("#sidebar-marketplace.active")).toBeVisible();
+        await moveAway();
+        await expect(sidebar).toHaveClass(/collapsed/, { timeout: 3_000 });
+
+        // Clicking the peeking icon pins the sidebar instead of collapsing it,
+        // so the next click is an ordinary toggle that collapses it.
+        await toolsActivity.hover();
+        await expect(window.locator("#sidebar-tools.active")).toBeVisible();
+        await toolsActivity.click();
+        await expect(sidebar).not.toHaveClass(/collapsed/);
+        await toolsActivity.click();
+        await expect(sidebar).toHaveClass(/collapsed/);
+    });
+
     test("settings panel opens when settings button is clicked", async ({ window }) => {
         const settingsButton = window.locator("#settings-activity-btn");
         await expect(settingsButton).toBeVisible({ timeout: 10_000 });

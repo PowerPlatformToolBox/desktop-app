@@ -4,7 +4,17 @@
  */
 
 import { logError } from "../../common/logger";
-import { buildPreviewFeatureFlags, isValidColorBorderThickness, type MarketplaceSource, type ProxySettings } from "../../common/types";
+import {
+    buildPreviewFeatureFlags,
+    DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    isValidColorBorderThickness,
+    isValidSidebarHoverCollapseDelay,
+    MAX_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    MIN_SIDEBAR_HOVER_COLLAPSE_DELAY,
+    SIDEBAR_HOVER_COLLAPSE_DELAY_STEP,
+    type MarketplaceSource,
+    type ProxySettings,
+} from "../../common/types";
 import { normalizeTelemetryConsent } from "../../common/telemetryConsent";
 import {
     DEFAULT_CATEGORY_COLOR_THICKNESS,
@@ -31,6 +41,7 @@ import {
 import { applyRendererSentryConsent } from "./sentryRuntime";
 import { applyDebugMenuVisibility, applyTerminalFont, applyTheme } from "./themeManagement";
 import { applyAppearanceSettings, openLocalPageAsTab, registerCloseGuard } from "./toolManagement";
+import { applySidebarHoverSettings } from "./sidebarManagement";
 import { loadSidebarTools } from "./toolsSidebarManagement";
 
 // Track original settings to detect changes
@@ -390,6 +401,8 @@ export async function loadSettings(): Promise<void> {
     const notificationDurationSelect = document.getElementById("sidebar-notification-duration-select") as HTMLSelectElement | null;
     const restoreSessionCheck = document.getElementById("sidebar-restore-session-check") as HTMLInputElement | null;
     const enableConnectionDoubleClickConnectCheck = document.getElementById("sidebar-enable-connection-double-click-check") as HTMLInputElement | null;
+    const expandSidebarOnHoverCheck = document.getElementById("sidebar-expand-on-hover-check") as HTMLInputElement | null;
+    const sidebarHoverCollapseDelayInput = document.getElementById("sidebar-hover-collapse-delay") as HTMLInputElement | null;
     const showCategoryColorCheck = document.getElementById("sidebar-show-category-color-check") as HTMLInputElement | null;
     const showEnvironmentColorCheck = document.getElementById("sidebar-show-environment-color-check") as HTMLInputElement | null;
     const categoryColorThicknessInput = document.getElementById("sidebar-category-color-thickness") as HTMLInputElement | null;
@@ -424,6 +437,8 @@ export async function loadSettings(): Promise<void> {
             notificationDuration: settings.notificationDuration ?? DEFAULT_NOTIFICATION_DURATION,
             restoreSessionOnStartup: settings.restoreSessionOnStartup ?? true,
             enableConnectionDoubleClickConnect: settings.enableConnectionDoubleClickConnect ?? false,
+            expandSidebarOnHover: settings.expandSidebarOnHover ?? false,
+            sidebarHoverCollapseDelay: settings.sidebarHoverCollapseDelay ?? DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY,
             showCategoryColor: settings.showCategoryColor ?? DEFAULT_SHOW_CATEGORY_COLOR,
             showEnvironmentColor: settings.showEnvironmentColor ?? DEFAULT_SHOW_ENVIRONMENT_COLOR,
             categoryColorThickness: settings.categoryColorThickness ?? DEFAULT_CATEGORY_COLOR_THICKNESS,
@@ -450,6 +465,13 @@ export async function loadSettings(): Promise<void> {
         }
         if (enableConnectionDoubleClickConnectCheck) {
             enableConnectionDoubleClickConnectCheck.checked = settings.enableConnectionDoubleClickConnect ?? false;
+        }
+        if (expandSidebarOnHoverCheck) {
+            expandSidebarOnHoverCheck.checked = settings.expandSidebarOnHover ?? false;
+        }
+        if (sidebarHoverCollapseDelayInput) {
+            sidebarHoverCollapseDelayInput.value = String(settings.sidebarHoverCollapseDelay ?? DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY);
+            sidebarHoverCollapseDelayInput.disabled = !(expandSidebarOnHoverCheck?.checked ?? false);
         }
         if (showCategoryColorCheck) {
             showCategoryColorCheck.checked = settings.showCategoryColor ?? DEFAULT_SHOW_CATEGORY_COLOR;
@@ -536,6 +558,8 @@ export async function saveSettings(): Promise<void> {
     const notificationDurationSelect = document.getElementById("sidebar-notification-duration-select") as HTMLSelectElement | null;
     const restoreSessionCheck = document.getElementById("sidebar-restore-session-check") as HTMLInputElement | null;
     const enableConnectionDoubleClickConnectCheck = document.getElementById("sidebar-enable-connection-double-click-check") as HTMLInputElement | null;
+    const expandSidebarOnHoverCheck = document.getElementById("sidebar-expand-on-hover-check") as HTMLInputElement | null;
+    const sidebarHoverCollapseDelayInput = document.getElementById("sidebar-hover-collapse-delay") as HTMLInputElement | null;
     const showCategoryColorCheck = document.getElementById("sidebar-show-category-color-check") as HTMLInputElement | null;
     const showEnvironmentColorCheck = document.getElementById("sidebar-show-environment-color-check") as HTMLInputElement | null;
     const categoryColorThicknessInput = document.getElementById("sidebar-category-color-thickness") as HTMLInputElement | null;
@@ -557,6 +581,16 @@ export async function saveSettings(): Promise<void> {
             });
             return;
         }
+    }
+
+    if (sidebarHoverCollapseDelayInput && !isValidSidebarHoverCollapseDelay(sidebarHoverCollapseDelayInput.valueAsNumber)) {
+        sidebarHoverCollapseDelayInput.reportValidity();
+        await window.toolboxAPI.utils.showNotification({
+            title: "Invalid Sidebar Collapse Delay",
+            body: `Sidebar Collapse Delay must be between ${MIN_SIDEBAR_HOVER_COLLAPSE_DELAY} and ${MAX_SIDEBAR_HOVER_COLLAPSE_DELAY} seconds, in ${SIDEBAR_HOVER_COLLAPSE_DELAY_STEP}s steps.`,
+            type: "error",
+        });
+        return;
     }
 
     let terminalFont = terminalFontSelect.value;
@@ -607,6 +641,8 @@ export async function saveSettings(): Promise<void> {
         notificationDuration,
         restoreSessionOnStartup: restoreSessionCheck ? restoreSessionCheck.checked : true,
         enableConnectionDoubleClickConnect: enableConnectionDoubleClickConnectCheck ? enableConnectionDoubleClickConnectCheck.checked : false,
+        expandSidebarOnHover: expandSidebarOnHoverCheck ? expandSidebarOnHoverCheck.checked : false,
+        sidebarHoverCollapseDelay: sidebarHoverCollapseDelayInput ? sidebarHoverCollapseDelayInput.valueAsNumber : DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY,
         showCategoryColor,
         showEnvironmentColor,
         categoryColorThickness,
@@ -650,6 +686,12 @@ export async function saveSettings(): Promise<void> {
     if (currentSettings.enableConnectionDoubleClickConnect !== (originalSettings.enableConnectionDoubleClickConnect ?? false)) {
         changedSettings.enableConnectionDoubleClickConnect = currentSettings.enableConnectionDoubleClickConnect;
     }
+    if (currentSettings.expandSidebarOnHover !== (originalSettings.expandSidebarOnHover ?? false)) {
+        changedSettings.expandSidebarOnHover = currentSettings.expandSidebarOnHover;
+    }
+    if (currentSettings.sidebarHoverCollapseDelay !== (originalSettings.sidebarHoverCollapseDelay ?? DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY)) {
+        changedSettings.sidebarHoverCollapseDelay = currentSettings.sidebarHoverCollapseDelay;
+    }
     if (currentSettings.showCategoryColor !== originalSettings.showCategoryColor) {
         changedSettings.showCategoryColor = currentSettings.showCategoryColor;
     }
@@ -689,6 +731,7 @@ export async function saveSettings(): Promise<void> {
         applyPreviewFeaturesVisibility(currentSettings.previewFeatures);
         setDefaultNotificationDuration(currentSettings.notificationDuration);
         applyAppearanceSettings(currentSettings.showCategoryColor, currentSettings.showEnvironmentColor, currentSettings.categoryColorThickness, currentSettings.environmentColorThickness);
+        applySidebarHoverSettings(currentSettings.expandSidebarOnHover, currentSettings.sidebarHoverCollapseDelay);
         const telemetrySettings = await window.toolboxAPI.getUserSettings();
         await applyRendererSentryConsent(currentSettings.sentryTelemetryConsent ?? null, telemetrySettings.installId ?? telemetrySettings.machineId);
 
@@ -746,6 +789,8 @@ function hasUnsavedChanges(): boolean {
     const sentryTelemetryConsentSelect = document.getElementById("sidebar-sentry-telemetry-consent-select") as HTMLSelectElement | null;
     const restoreSessionCheck = document.getElementById("sidebar-restore-session-check") as HTMLInputElement | null;
     const enableConnectionDoubleClickConnectCheck = document.getElementById("sidebar-enable-connection-double-click-check") as HTMLInputElement | null;
+    const expandSidebarOnHoverCheck = document.getElementById("sidebar-expand-on-hover-check") as HTMLInputElement | null;
+    const sidebarHoverCollapseDelayInput = document.getElementById("sidebar-hover-collapse-delay") as HTMLInputElement | null;
     const showCategoryColorCheck = document.getElementById("sidebar-show-category-color-check") as HTMLInputElement | null;
     const showEnvironmentColorCheck = document.getElementById("sidebar-show-environment-color-check") as HTMLInputElement | null;
     const categoryColorThicknessInput = document.getElementById("sidebar-category-color-thickness") as HTMLInputElement | null;
@@ -775,6 +820,8 @@ function hasUnsavedChanges(): boolean {
     if ((normalizeTelemetryConsent(sentryTelemetryConsentSelect?.value) ?? null) !== (originalSettings.sentryTelemetryConsent ?? null)) return true;
     if (restoreSessionCheck && restoreSessionCheck.checked !== (originalSettings.restoreSessionOnStartup ?? true)) return true;
     if (enableConnectionDoubleClickConnectCheck && enableConnectionDoubleClickConnectCheck.checked !== (originalSettings.enableConnectionDoubleClickConnect ?? false)) return true;
+    if (expandSidebarOnHoverCheck && expandSidebarOnHoverCheck.checked !== (originalSettings.expandSidebarOnHover ?? false)) return true;
+    if (sidebarHoverCollapseDelayInput && sidebarHoverCollapseDelayInput.valueAsNumber !== (originalSettings.sidebarHoverCollapseDelay ?? DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY)) return true;
     if (showCategoryColorCheck && showCategoryColorCheck.checked !== (originalSettings.showCategoryColor ?? DEFAULT_SHOW_CATEGORY_COLOR)) return true;
     if (showEnvironmentColorCheck && showEnvironmentColorCheck.checked !== (originalSettings.showEnvironmentColor ?? DEFAULT_SHOW_ENVIRONMENT_COLOR)) return true;
     if (categoryColorThicknessInput) {
@@ -940,6 +987,29 @@ export function renderSettingsContent(panel: HTMLElement): void {
                             <option value="standard">Standard</option>
                             <option value="compact">Compact</option>
                         </select>
+                    </div>
+                </div>
+
+                <div class="settings-vscode-item">
+                    <div class="settings-vscode-item-info">
+                        <label class="settings-vscode-item-label" for="sidebar-expand-on-hover-check">Expand Sidebar on Hover</label>
+                        <p class="settings-vscode-item-description">When the sidebar is hidden, hovering an activity bar icon opens its panel until the pointer moves away. Click the icon to keep the sidebar open.</p>
+                    </div>
+                    <div class="settings-vscode-item-control">
+                        <label class="settings-vscode-checkbox-label">
+                            <input type="checkbox" id="sidebar-expand-on-hover-check" class="settings-vscode-checkbox" />
+                            <span>Enable</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="settings-vscode-item">
+                    <div class="settings-vscode-item-info">
+                        <label class="settings-vscode-item-label" for="sidebar-hover-collapse-delay">Sidebar Collapse Delay</label>
+                        <p class="settings-vscode-item-description">Seconds a hover-expanded sidebar stays open after the pointer leaves it (${MIN_SIDEBAR_HOVER_COLLAPSE_DELAY}–${MAX_SIDEBAR_HOVER_COLLAPSE_DELAY}s, in ${SIDEBAR_HOVER_COLLAPSE_DELAY_STEP}s steps).</p>
+                    </div>
+                    <div class="settings-vscode-item-control">
+                        <input type="number" id="sidebar-hover-collapse-delay" class="fluent-input settings-vscode-input settings-vscode-number-input" min="${MIN_SIDEBAR_HOVER_COLLAPSE_DELAY}" max="${MAX_SIDEBAR_HOVER_COLLAPSE_DELAY}" step="${SIDEBAR_HOVER_COLLAPSE_DELAY_STEP}" required value="${DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY}" />
                     </div>
                 </div>
 
@@ -1162,6 +1232,16 @@ export function renderSettingsContent(panel: HTMLElement): void {
         };
         showEnvironmentColorCheck.addEventListener("change", updateEnvironmentColorThicknessEnabled);
         updateEnvironmentColorThicknessEnabled();
+    }
+
+    const expandSidebarOnHoverCheck = panel.querySelector("#sidebar-expand-on-hover-check") as HTMLInputElement | null;
+    const sidebarHoverCollapseDelayInput = panel.querySelector("#sidebar-hover-collapse-delay") as HTMLInputElement | null;
+    if (expandSidebarOnHoverCheck && sidebarHoverCollapseDelayInput) {
+        const updateSidebarHoverCollapseDelayEnabled = (): void => {
+            sidebarHoverCollapseDelayInput.disabled = !expandSidebarOnHoverCheck.checked;
+        };
+        expandSidebarOnHoverCheck.addEventListener("change", updateSidebarHoverCollapseDelayEnabled);
+        updateSidebarHoverCollapseDelayEnabled();
     }
 
     // Wire up check for updates button

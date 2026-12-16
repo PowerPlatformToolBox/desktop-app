@@ -13,6 +13,18 @@ export function isValidColorBorderThickness(value: unknown): value is number {
     return typeof value === "number" && Number.isInteger(value) && value >= MIN_COLOR_BORDER_THICKNESS && value <= MAX_COLOR_BORDER_THICKNESS;
 }
 
+/** Bounds (in seconds) for how long a hover-expanded sidebar stays open after the pointer leaves it. */
+export const MIN_SIDEBAR_HOVER_COLLAPSE_DELAY = 0;
+export const MAX_SIDEBAR_HOVER_COLLAPSE_DELAY = 5;
+/** Keep this a power-of-two fraction (0.5, 0.25, 0.125) so the step check below stays exact in floating point. */
+export const SIDEBAR_HOVER_COLLAPSE_DELAY_STEP = 0.25;
+export const DEFAULT_SIDEBAR_HOVER_COLLAPSE_DELAY = 1;
+
+/** Accepts a number of seconds within the bounds that is a whole multiple of the step. */
+export function isValidSidebarHoverCollapseDelay(value: unknown): value is number {
+    return typeof value === "number" && Number.isInteger(value / SIDEBAR_HOVER_COLLAPSE_DELAY_STEP) && value >= MIN_SIDEBAR_HOVER_COLLAPSE_DELAY && value <= MAX_SIDEBAR_HOVER_COLLAPSE_DELAY;
+}
+
 /**
  * Sort options for installed tools
  */
@@ -184,6 +196,8 @@ export interface UserSettings {
     showEnvironmentColor?: boolean; // Show/hide the environment color border around the tool panel
     categoryColorThickness?: number; // Thickness in pixels of the category color border under the tab
     environmentColorThickness?: number; // Thickness in pixels of the environment color border around the tool panel
+    expandSidebarOnHover?: boolean; // Expand the collapsed sidebar while hovering its activity bar icons
+    sidebarHoverCollapseDelay?: number; // Seconds a hover-expanded sidebar stays open after the pointer leaves it
     mcpAccessToken?: string; // Access token for local MCP server authentication
     splitDividerRatio?: number; // Persisted position of the split-pane divider (0.15–0.85)
     enablePreviewFeatures?: boolean; // Show preview/experimental features in the UI
