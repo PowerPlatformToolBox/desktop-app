@@ -1,44 +1,40 @@
-# Power Platform ToolBox 1.2.8
+# Power Platform ToolBox 1.2.9
 
 ## Highlights
 
-- Configure automatic or manual HTTP/HTTPS proxies for app services and Dataverse requests.
-- Monitor MCP server status and inspect invocation details with improved status feedback.
-- Search across categories with global search tabs and filtering.
-- Select connections through an improved workflow, including connection-aware MCP requests.
-- Run Dataverse batch requests with response headers and transactional changesets.
-- Use declared .NET worker processes with managed startup and communication.
+- Install and manage connection-provider extensions, including browsing available packages and updating or removing installed providers.
+- Assign tools up to 10 connection slots, with selectors and session restore preserving each slot's position.
+- Send raw HTTP requests to Power Platform APIs and receive response headers, binary data, and structured error details.
+- Use Azure Resource Manager and Microsoft Graph API integrations from tool workflows with connection-scoped authentication.
+- Retry bulk tool updates and dismiss completed update summaries.
+- Navigate an updated homepage with clearer activity, new-tool notifications, and improved loading feedback.
 
 ## Fixes
 
-- UI: completed bulk-update summaries can be dismissed. Progress remains visible while updates run, and failures remain available for review and retry until dismissed.
-- Dataverse: fixed HTTP proxy handling and improved proxy failure diagnostics.
-- Windows: handle command shims during tool package installation.
-- Tools: display color SVG icons and load icons for locally installed tools.
-- Windows: improved .NET worker process handling.
-- Notifications: close notification history after clearing it.
-- Dialogs: fixed button mnemonics in tool message boxes.
-- Dataverse: apply dedicated response size limits to metadata and individual Web API responses.
+- Authentication: sign guest users into the environment tenant when the connection does not specify a tenant.
+- Dialogs: keep filesystem dialogs in front of the application.
+- Marketplace: validate private marketplace URLs before saving them.
+- Tools: correct the alignment of the uninstall menu option and refine context-menu styling.
+- Dataverse: recognize the Team Profiles collection when resolving entity set names.
 
 ## Developer & Build
 
-- MCP: add server status management, invocation status details, and positional connection input support.
-- `dataverseAPI`: expose batch response headers and transactional changesets.
-- Proxy: add Node.js HTTP/HTTPS proxy configuration with automatic detection and manual override.
-- Worker API: reduce unnecessary process checks during request handling.
-- Nix: add source builds, a development shell, and desktop integration with the `pptb://` handler.
+- `@pptb/types` adds contracts for connection-provider extensions, connection slots, Azure APIs, and raw Power Platform API responses.
+- `pptb-validate` checks connection-provider manifests and their declared module files.
+- Source builds require Node.js 22.12.0 or later and pnpm 10.18.3.
+- Expanded automated unit and end-to-end coverage for extension management, API access, authentication, and connection flows.
 
 ## Install
 
-- Windows: Power-Platform-ToolBox-v1.2.8-Setup.exe
-- macOS: Power-Platform-ToolBox-v1.2.8.dmg (drag to Applications)
-- Linux: Power-Platform-ToolBox-v1.2.8.AppImage (chmod +x, then run)
+- Windows: Power-Platform-ToolBox-v1.2.9-Setup.exe
+- macOS: Power-Platform-ToolBox-v1.2.9.dmg (drag to Applications)
+- Linux: Power-Platform-ToolBox-v1.2.9.AppImage (chmod +x, then run)
 
 ## Notes
 
-- No manual migration needed; existing tool connection declarations and primary/secondary APIs remain supported.
-- .NET worker use is opt-in and requires user consent for native execution.
+- No manual migration needed; existing tools can continue using their current connection declarations.
+- Connection-provider extensions run with Node.js privileges; install only extensions you trust.
 
 ## Full Changelog
 
-https://github.com/PowerPlatformToolBox/desktop-app/compare/v1.2.7...v1.2.8
+https://github.com/PowerPlatformToolBox/desktop-app/compare/v1.2.8...v1.2.9
