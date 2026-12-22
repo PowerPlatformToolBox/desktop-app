@@ -1,5 +1,5 @@
 import { spawn } from "child_process";
-import { app, BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent, Menu, MenuItemConstructorOptions, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent, Menu, MenuItemConstructorOptions, nativeTheme, screen, shell } from "electron";
 import * as fs from "fs";
 import { createWriteStream } from "fs";
 import * as http from "http";
@@ -96,6 +96,7 @@ import { readToolIconSvg } from "./utils/toolIcon";
 import { WorkerQuitCoordinator } from "./utils/workerQuit";
 import { registerWorkerToolIpcHandlers } from "./utils/workerToolIpc";
 import { resolveToolConnectionForRequest } from "./utils/connectionTarget";
+import { MainWindowStateTracker, resolveMainWindowState } from "./utils/mainWindowState";
 
 // Proxy environment variables must be set before any HTTP-capable manager is instantiated.
 // This bootstrap reads persisted settings and applies proxy env vars early in process startup.
@@ -3791,9 +3792,19 @@ class ToolBoxApp {
      * Create the main application window
      */
     private createWindow(): void {
+        const savedWindowState = this.settingsManager.getSetting("mainWindowState");
+        const windowState = resolveMainWindowState(
+            savedWindowState,
+            screen.getAllDisplays().map((display) => display.workArea),
+            screen.getPrimaryDisplay().workArea,
+        );
+        if (savedWindowState && !windowState) {
+            logWarn("Ignoring invalid saved main window state");
+        }
+
         this.mainWindow = new BrowserWindow({
-            width: 1200,
-            height: 800,
+            ...(windowState?.bounds ?? { width: 1200, height: 800 }),
+            show: !windowState?.isMaximized,
             frame: process.platform === "darwin",
             autoHideMenuBar: process.platform !== "darwin",
             ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const } : {}),
@@ -3809,6 +3820,19 @@ class ToolBoxApp {
             title: "Power Platform ToolBox",
             icon: ToolBoxApp.resolveAppIcon(),
         });
+
+        if (windowState?.isMaximized) {
+            this.mainWindow.show();
+            this.mainWindow.maximize();
+        }
+
+        const windowStateTracker = new MainWindowStateTracker(this.mainWindow, (state) => this.settingsManager.setSetting("mainWindowState", state), windowState);
+        this.mainWindow.on("move", () => windowStateTracker.scheduleSave());
+        this.mainWindow.on("resize", () => windowStateTracker.scheduleSave());
+        this.mainWindow.on("maximize", () => windowStateTracker.scheduleSave());
+        this.mainWindow.on("unmaximize", () => windowStateTracker.scheduleSave());
+        this.mainWindow.on("hide", () => windowStateTracker.flush());
+        this.mainWindow.on("close", () => windowStateTracker.flush());
 
         this.mainWindow.on("enter-full-screen", () => {
             this.mainWindow?.webContents.send(UTIL_CHANNELS.WINDOW_FULL_SCREEN_CHANGED, true);

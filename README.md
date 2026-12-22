@@ -120,6 +120,7 @@
     - User settings for the ToolBox application
     - Individual tool-specific settings
     - Category and environment color thickness must be whole numbers from 1 to 10 pixels; invalid keyboard input blocks saving and displays a validation message.
+    - The main window's size, position, and maximized state are restored on startup. If a display is disconnected, the window is moved onto an available display.
 - **🎨 Modern Interface**: Built with Microsoft Fluent UI components for a consistent, accessible experience aligned with Power Platform
 - **📡 Event-Driven API**: ToolBox provides its own APIs that emit events
 - **🔔 Notifications**: Built-in notification system to keep users informed

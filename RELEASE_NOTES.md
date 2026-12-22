@@ -8,6 +8,7 @@
 - Use Azure Resource Manager and Microsoft Graph API integrations from tool workflows with connection-scoped authentication.
 - Retry bulk tool updates and dismiss completed update summaries.
 - Navigate an updated homepage with clearer activity, new-tool notifications, and improved loading feedback.
+- Restore the main window's previous size, position, and maximized state on startup, with a fallback when a display is disconnected.
 
 ## Fixes
 

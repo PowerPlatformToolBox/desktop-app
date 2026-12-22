@@ -20,7 +20,14 @@ test.describe("Navigation", () => {
             main?.setSize(1600, 1000);
         });
         const stats = window.locator(".homepage-hero-stats");
+        const cards = window.locator(".hero-stat");
+        const settleCardTransforms = async () => {
+            await window.mouse.move(0, 0);
+            await expect.poll(() => cards.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).transform))).toEqual(["none", "none", "none", "none"]);
+        };
         await expect.poll(() => stats.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length)).toBe(4);
+        await window.locator("#stat-mcp").hover();
+        await settleCardTransforms();
         await window.locator("#stat-mcp .hero-stat-label").evaluate((element) => {
             element.textContent = "MCP Enabled\nTools";
             element.style.whiteSpace = "pre-line";
@@ -32,7 +39,8 @@ test.describe("Navigation", () => {
             main?.setSize(1100, 900);
         });
         await expect.poll(() => stats.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length)).toBe(2);
-        const positions = await window.locator(".hero-stat").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().top));
+        await settleCardTransforms();
+        const positions = await cards.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().top));
         expect(positions[0]).toBe(positions[1]);
         expect(positions[2]).toBe(positions[3]);
         expect(positions[2]).toBeGreaterThan(positions[0]);
