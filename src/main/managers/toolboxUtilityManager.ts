@@ -11,6 +11,16 @@ function sanitizeEventData(event: ToolBoxEvent, data: unknown): unknown {
         }
         return connection;
     }
+    if (event === ToolBoxEvent.CONNECTION_UPDATED && data && typeof data === "object" && "providerId" in data) {
+        if (!data.providerId || typeof data.providerId !== "string") {
+            throw new Error("Invalid connection:updated event data");
+        }
+        const result: { providerId: string; connectionsRefreshed?: boolean } = { providerId: data.providerId };
+        if ("connectionsRefreshed" in data && typeof data.connectionsRefreshed === "boolean") {
+            result.connectionsRefreshed = data.connectionsRefreshed;
+        }
+        return result;
+    }
     if (event === ToolBoxEvent.CONNECTION_UPDATED || event === ToolBoxEvent.CONNECTION_DELETED) {
         if (!data || typeof data !== "object" || !("id" in data) || typeof data.id !== "string") {
             throw new Error(`Invalid ${event} event data`);

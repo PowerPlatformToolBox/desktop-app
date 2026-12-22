@@ -57,6 +57,8 @@ export async function fetchNpmPackageMetadata(
             configurations: versionData.configurations,
             features: versionData.features,
             icon: versionData.icon,
+            pptbExtensionKind: versionData.pptbExtensionKind,
+            pptbConnectionProviders: versionData.pptbConnectionProviders,
         };
         return { success: true, data: { packageInfo, versionData, latestVersion, tarballUrl } };
     } catch (error) {

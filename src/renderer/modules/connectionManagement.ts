@@ -21,6 +21,7 @@ import { getSelectImpersonationUserModalView, ImpersonationPickerContext } from 
 import { getSelectMultiConnectionModalControllerScript } from "../modals/selectMultiConnection/controller";
 import { getSelectMultiConnectionModalView, SelectMultiConnectionModalOptions } from "../modals/selectMultiConnection/view";
 import { sortConnections } from "../utils/connectionSorting";
+import type { ApiRequirements } from "../utils/connectionApis";
 import {
     closeBrowserWindowModal,
     offBrowserWindowModalClosed,
@@ -32,7 +33,7 @@ import {
 } from "./browserWindowModals";
 
 type ConnectionEnvironment = "Dev" | "Test" | "UAT" | "Production";
-type ConnectionAuthenticationType = "interactive" | "clientSecret" | "usernamePassword" | "connectionString";
+type ConnectionAuthenticationType = "interactive" | "clientSecret" | "usernamePassword" | "connectionString" | "external";
 
 interface ConnectionFormPayload {
     id?: string;
@@ -58,6 +59,8 @@ interface ConnectionFormPayload {
     environmentColor?: string;
     categoryColor?: string;
     enabledForPowerPlatformAPI?: boolean;
+    enabledForAzureAPI?: boolean;
+    enabledForGraphAPI?: boolean;
 }
 
 interface AuthenticateConnectionAction {
@@ -202,7 +205,7 @@ let highlightConnectionId: string | null = null;
 let requestingToolName: string | undefined = undefined;
 
 // Store whether the tool requires Power Platform API connections
-let requirePowerPlatformApi: boolean = false;
+let requirePowerPlatformApi: ApiRequirements = false;
 let selectMultiConnectionOptions: SelectMultiConnectionModalOptions | null = null;
 let connectionModalDoubleClickConnectEnabled: boolean = false;
 let allowClearSelectedConnection: boolean = false;
@@ -317,7 +320,7 @@ export function initializeSelectConnectionModalBridge(): void {
 export async function openSelectConnectionModal(
     toolConnectionId?: string | null,
     toolName?: string,
-    enabledForPowerPlatformAPI: boolean = false,
+    enabledForPowerPlatformAPI: ApiRequirements = false,
     allowClearSelection: boolean = false,
 ): Promise<{ connectionId: string | null; impersonationUser: DataverseUser | null; cleared: boolean }> {
     return new Promise((resolve, reject) => {
@@ -386,7 +389,7 @@ function handleSelectConnectionModalMessage(payload: ModalWindowMessagePayload):
     }
 }
 
-function buildSelectConnectionModalHtml(enabledForPowerPlatformAPI: boolean = false): string {
+function buildSelectConnectionModalHtml(enabledForPowerPlatformAPI: ApiRequirements = false): string {
     const isDarkTheme = document.body.classList.contains("dark-theme");
     const { styles, body } = getSelectConnectionModalView(isDarkTheme, requestingToolName, allowClearSelectedConnection);
     const script = getSelectConnectionModalControllerScript(SELECT_CONNECTION_MODAL_CHANNELS, enabledForPowerPlatformAPI, connectionModalDoubleClickConnectEnabled, allowClearSelectedConnection);
@@ -416,10 +419,10 @@ async function handleSelectConnectionRequest(data?: { connectionId?: string; wan
     }
 
     try {
-        // Authenticate the connection - this will trigger the authentication flow
-        await window.toolboxAPI.connections.authenticate(connectionId);
-
-        // Connect to the selected connection - this will update UI
+        // Connect to the selected connection - this also authenticates it and updates the UI.
+        // Do not call connections.authenticate() separately here: connectToConnection() already
+        // does so, and calling it twice sends two "connect" authentications to the connection's
+        // provider which can trigger multiple UI prompts.
         const connectedId = await connectToConnection(connectionId);
 
         // Verify the connection was successful
@@ -512,6 +515,8 @@ async function handlePopulateConnectionsRequest(): Promise<void> {
                     environmentColor: conn.environmentColor,
                     categoryColor: conn.categoryColor,
                     enabledForPowerPlatformAPI: conn.enabledForPowerPlatformAPI,
+                    enabledForAzureAPI: conn.enabledForAzureAPI,
+                    enabledForGraphAPI: conn.enabledForGraphAPI,
                 })),
             },
         });
@@ -629,12 +634,12 @@ export function initializeSelectMultiConnectionModalBridge(): void {
  * @param toolName - Optional name of the tool requesting the connections (shown in modal header)
  * @param enabledForPowerPlatformAPI - Whether to filter for Power Platform API enabled connections
  */
-export async function openSelectMultiConnectionModal(options: SelectMultiConnectionModalOptions, enabledForPowerPlatformAPI?: boolean): Promise<SelectMultiConnectionResult>;
-export async function openSelectMultiConnectionModal(isSecondaryRequired?: boolean, toolName?: string, enabledForPowerPlatformAPI?: boolean): Promise<SelectMultiConnectionResult>;
+export async function openSelectMultiConnectionModal(options: SelectMultiConnectionModalOptions, enabledForPowerPlatformAPI?: ApiRequirements): Promise<SelectMultiConnectionResult>;
+export async function openSelectMultiConnectionModal(isSecondaryRequired?: boolean, toolName?: string, enabledForPowerPlatformAPI?: ApiRequirements): Promise<SelectMultiConnectionResult>;
 export async function openSelectMultiConnectionModal(
     optionsOrIsSecondaryRequired: SelectMultiConnectionModalOptions | boolean = true,
-    toolNameOrEnabledForPowerPlatformAPI?: string | boolean,
-    legacyEnabledForPowerPlatformAPI = false,
+    toolNameOrEnabledForPowerPlatformAPI?: string | ApiRequirements,
+    legacyEnabledForPowerPlatformAPI: ApiRequirements = false,
 ): Promise<SelectMultiConnectionResult> {
     const options: SelectMultiConnectionModalOptions =
         typeof optionsOrIsSecondaryRequired === "boolean"
@@ -644,7 +649,12 @@ export async function openSelectMultiConnectionModal(
                   toolName: typeof toolNameOrEnabledForPowerPlatformAPI === "string" ? toolNameOrEnabledForPowerPlatformAPI : undefined,
               }
             : optionsOrIsSecondaryRequired;
-    const enabledForPowerPlatformAPI = typeof optionsOrIsSecondaryRequired === "boolean" ? legacyEnabledForPowerPlatformAPI : toolNameOrEnabledForPowerPlatformAPI === true;
+    const enabledForPowerPlatformAPI =
+        typeof optionsOrIsSecondaryRequired === "boolean"
+            ? legacyEnabledForPowerPlatformAPI
+            : typeof toolNameOrEnabledForPowerPlatformAPI === "string"
+              ? false
+              : (toolNameOrEnabledForPowerPlatformAPI ?? false);
     const isSecondaryRequired = options.minConnections > 1;
     return new Promise((resolve, reject) => {
         initializeSelectMultiConnectionModalBridge();
@@ -708,7 +718,7 @@ function handleSelectMultiConnectionModalMessage(payload: ModalWindowMessagePayl
     }
 }
 
-function buildSelectMultiConnectionModalHtml(isSecondaryRequired: boolean = true, enabledForPowerPlatformAPI: boolean = false): string {
+function buildSelectMultiConnectionModalHtml(isSecondaryRequired: boolean = true, enabledForPowerPlatformAPI: ApiRequirements = false): string {
     const isDarkTheme = document.body.classList.contains("dark-theme");
     const modalOptions = selectMultiConnectionOptions ?? isSecondaryRequired;
     const { styles, body } = getSelectMultiConnectionModalView(isDarkTheme, modalOptions, requestingToolName);
@@ -913,6 +923,8 @@ async function handlePopulateMultiConnectionsRequest(): Promise<void> {
                     environmentColor: conn.environmentColor,
                     categoryColor: conn.categoryColor,
                     enabledForPowerPlatformAPI: conn.enabledForPowerPlatformAPI,
+                    enabledForAzureAPI: conn.enabledForAzureAPI,
+                    enabledForGraphAPI: conn.enabledForGraphAPI,
                 })),
             },
         });
@@ -1783,7 +1795,7 @@ function validateConnectionPayload(formPayload: ConnectionFormPayload | undefine
     }
 
     const authType = normalizeAuthenticationType(formPayload.authenticationType);
-    const requiresPowerPlatformClientId = formPayload.enabledForPowerPlatformAPI === true;
+    const requiresAdditionalApiClientId = formPayload.enabledForPowerPlatformAPI === true || formPayload.enabledForAzureAPI === true || formPayload.enabledForGraphAPI === true;
 
     // Special validation for connection string
     if (authType === "connectionString") {
@@ -1798,8 +1810,8 @@ function validateConnectionPayload(formPayload: ConnectionFormPayload | undefine
             return "Invalid connection string format. Please ensure it includes at least a URL parameter.";
         }
 
-        if (requiresPowerPlatformClientId && !sanitizeInput(parsed.clientId)) {
-            return "Client ID is required when Power Platform API is enabled.";
+        if (requiresAdditionalApiClientId && !sanitizeInput(parsed.clientId)) {
+            return "Client ID is required in the connection string when any additional API is enabled.";
         }
 
         // Validate URL format (commercial, GCC High, and DoD environments)
@@ -1839,12 +1851,12 @@ function validateConnectionPayload(formPayload: ConnectionFormPayload | undefine
             return "Username and Password are required for Username/Password authentication.";
         }
 
-        if (requiresPowerPlatformClientId && !sanitizeInput(formPayload.usernamePasswordClientId)) {
-            return "Client ID is required for Username/Password authentication when Power Platform API is enabled.";
+        if (requiresAdditionalApiClientId && !sanitizeInput(formPayload.usernamePasswordClientId)) {
+            return "Client ID is required for Username/Password authentication when any additional API is enabled.";
         }
     } else if (authType === "interactive") {
-        if (requiresPowerPlatformClientId && !sanitizeInput(formPayload.optionalClientId)) {
-            return "Client ID is required for Microsoft Login (OAuth) when Power Platform API is enabled.";
+        if (requiresAdditionalApiClientId && !sanitizeInput(formPayload.optionalClientId)) {
+            return "Client ID is required for Microsoft Login (OAuth) when any additional API is enabled.";
         }
     }
 
@@ -1871,6 +1883,8 @@ function buildConnectionFromPayload(formPayload: ConnectionFormPayload, mode: "a
             environment: mode === "add" || mode === "edit" ? normalizeEnvironment(formPayload.environment) : "Test",
             authenticationType: parsed.authenticationType!,
             createdAt: new Date().toISOString(),
+            enabledForAzureAPI: formPayload.enabledForAzureAPI === true,
+            enabledForGraphAPI: formPayload.enabledForGraphAPI === true,
         };
 
         // Add auth-specific fields from parsed connection string
@@ -1911,6 +1925,8 @@ function buildConnectionFromPayload(formPayload: ConnectionFormPayload, mode: "a
         createdAt: new Date().toISOString(),
         // Note: isActive is NOT part of DataverseConnection - it's a UI-level property
         enabledForPowerPlatformAPI: formPayload.enabledForPowerPlatformAPI === true,
+        enabledForAzureAPI: formPayload.enabledForAzureAPI === true,
+        enabledForGraphAPI: formPayload.enabledForGraphAPI === true,
     };
 
     // Browser settings apply to all auth types (used for opening URLs with authentication)
@@ -1977,14 +1993,23 @@ function normalizeEnvironment(value?: string): ConnectionEnvironment {
     return map[normalized] || "Dev";
 }
 
-function formatAuthType(authType: "interactive" | "clientSecret" | "usernamePassword" | "connectionString") {
+function formatAuthType(authType: ConnectionAuthenticationType) {
     const labels: Record<string, string> = {
         interactive: "Microsoft Login",
         clientSecret: "Client Secret",
         usernamePassword: "Username/Password",
         connectionString: "Connection String",
+        external: "Extension",
     };
     return labels[authType] || authType;
+}
+
+function getAuthBadgeMarkup(conn: Connection): string {
+    if (conn.authenticationType === "external") {
+        const providerName = escapeHtml(conn.providerName || "Extension");
+        return `<span class="auth-type-badge" title="Provided by the ${providerName} extension">${providerName}</span>`;
+    }
+    return `<span class="auth-type-badge">${formatAuthType(conn.authenticationType)}</span>`;
 }
 
 function getBrowserBadgeMarkup(conn: Connection): string {
@@ -2103,7 +2128,13 @@ function showConnectionContextMenu(conn: Connection, anchor: HTMLElement): void 
     menu.style.position = "fixed";
     menu.style.zIndex = "50000";
     menu.style.userSelect = "none";
-    menu.innerHTML = `
+    menu.innerHTML = conn.readOnly
+        ? `
+        <div class="context-menu-item" data-menu-action="refresh-provider">
+            <span>Refresh ${escapeHtml(conn.providerName || "extension")} connections</span>
+        </div>
+    `
+        : `
         <div class="context-menu-item" data-menu-action="edit">
             <img src="${editIconPath}" class="context-menu-icon" alt="" />
             <span>Edit Connection</span>
@@ -2154,6 +2185,16 @@ function showConnectionContextMenu(conn: Connection, anchor: HTMLElement): void 
         item.addEventListener("click", async (e) => {
             e.stopPropagation();
             const action = (item as HTMLElement).getAttribute("data-menu-action");
+
+            if (action === "refresh-provider") {
+                closeActiveConnectionContextMenu();
+                try {
+                    await window.toolboxAPI.connections.refreshProviders();
+                } catch (error) {
+                    await window.toolboxAPI.utils.showNotification({ title: "Refresh failed", body: (error as Error).message, type: "error" });
+                }
+                return;
+            }
 
             if (action === "edit") {
                 await editConnection(conn.id);
@@ -2350,7 +2391,7 @@ export async function loadSidebarConnections(): Promise<void> {
                             </div>
                         </div>
                         <div class="connection-item-header-right-pptb">
-                            <button class="icon-button tool-more-btn" data-action="more" data-connection-id="${conn.id}" title="More options" aria-haspopup="true" aria-expanded="false">
+                            <button class="icon-button tool-more-btn" data-action="more" data-connection-id="${escapeHtml(conn.id)}" title="More options" aria-haspopup="true" aria-expanded="false">
                                 <img src="${moreIconPath}" alt="More actions" class="tool-more-icon" />
                             </button>
                         </div>
@@ -2359,7 +2400,7 @@ export async function loadSidebarConnections(): Promise<void> {
                     <div class="connection-item-footer-pptb">
                         <div class="connection-item-meta-left">
                             ${envBadgeMarkup}
-                            <span class="auth-type-badge">${formatAuthType(conn.authenticationType)}</span>
+                            ${getAuthBadgeMarkup(conn)}
                             ${warningBadge}
                         </div>
                         <div class="connection-item-meta-left">
@@ -2382,12 +2423,22 @@ export async function loadSidebarConnections(): Promise<void> {
                     const escapedKey = escapeHtml(displayKey);
                     const catColor = groupKey !== "" ? groupConns.find((c: Connection) => c.categoryColor)?.categoryColor || "" : "";
                     const safeCatColor = catColor && /^#[0-9A-Fa-f]{6}$/.test(catColor) ? escapeHtml(catColor) : "";
+                    // Groups made up entirely of provider-supplied connections have their colour set by the
+                    // provider itself (enforced, consistent across users) rather than chosen locally, so show
+                    // a plain swatch instead of an editable colour picker for them.
+                    const isProviderGroup = groupKey !== "" && groupConns.every((c: Connection) => c.readOnly);
                     const colorSwatchHtml =
-                        groupKey !== ""
-                            ? `<input type="color" class="connection-group-color-picker" value="${safeCatColor || "#888888"}" data-category-key="${escapeHtml(
-                                  groupKey,
-                              )}" title="Change category color" />`
-                            : "";
+                        groupKey === ""
+                            ? ""
+                            : isProviderGroup
+                              ? safeCatColor
+                                  ? `<span class="connection-group-color-swatch" style="background-color: ${safeCatColor};" title="Category colour set by ${escapeHtml(
+                                        groupConns[0]?.providerName || "the extension",
+                                    )}"></span>`
+                                  : ""
+                              : `<input type="color" class="connection-group-color-picker" value="${safeCatColor || "#888888"}" data-category-key="${escapeHtml(
+                                    groupKey,
+                                )}" title="Change category color" />`;
                     const items = groupConns.map(renderConnectionItem).join("");
                     return `
                     <div class="connection-group" data-category="${escapedKey}">
@@ -2396,11 +2447,15 @@ export async function loadSidebarConnections(): Promise<void> {
                             ${colorSwatchHtml}
                             <span class="connection-group-count">${groupConns.length}</span>
                             <span class="connection-group-toggle">▼</span>
-                            <button class="connection-group-export-btn" data-category-key="${escapeHtml(
-                                groupKey,
-                            )}" title="Export ${escapedKey} connections" aria-label="Export ${escapedKey} connections">
+                            ${
+                                groupConns.every((c: Connection) => c.readOnly)
+                                    ? ""
+                                    : `<button class="connection-group-export-btn" data-category-key="${escapeHtml(
+                                          groupKey,
+                                      )}" title="Export ${escapedKey} connections" aria-label="Export ${escapedKey} connections">
                                 <img src="${exportIconPath}" width="12" height="12" alt="Export ${escapedKey} connections" class="connection-group-export-icon" />
-                            </button>
+                            </button>`
+                            }
                         </div>
                         <div class="connection-group-items" data-category="${escapedKey}">
                             ${items}

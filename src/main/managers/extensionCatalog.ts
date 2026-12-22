@@ -1,0 +1,240 @@
+import { createHash } from "crypto";
+import { createClient } from "@supabase/supabase-js";
+import { lt, valid } from "semver";
+import type { ExtensionCatalog, ExtensionCatalogEntry, MarketplaceSource } from "../../common/types";
+
+export const PUBLIC_EXTENSION_SOURCE_ID = "builtin-pptb";
+
+export interface CatalogPackage extends ExtensionCatalogEntry {
+    downloadUrl: string;
+    checksum?: string;
+    integrity?: string;
+}
+
+interface PublicCatalogConfig {
+    url: string;
+    key: string;
+    appVersion: string;
+}
+
+export class ExtensionCatalogManager {
+    constructor(
+        private readonly sources: () => MarketplaceSource[],
+        private readonly request: typeof fetch,
+        private readonly publicCatalog?: PublicCatalogConfig,
+    ) {}
+
+    private async fetchPublic(): Promise<CatalogPackage[]> {
+        if (!this.publicCatalog?.url || !this.publicCatalog.key) throw new Error("Supabase is not configured");
+        const client = createClient(this.publicCatalog.url, this.publicCatalog.key, { global: { fetch: this.request } });
+        const rows: unknown[] = [];
+        const ids = new Set<string>();
+        const pageSize = 100;
+        for (let offset = 0; ; offset += pageSize) {
+            const { data, error } = await client
+                .from("extension_catalog")
+                .select("id,package_name,kind,name,description,publisher_name,status,version,tarball_url,integrity,readme_url,min_app_version")
+                .order("id")
+                .range(offset, offset + pageSize - 1)
+                .abortSignal(AbortSignal.timeout(30000));
+            if (error) throw new Error(`Could not load public extension catalog: ${error.message}`);
+            if (!data) throw new Error("Public extension catalog returned no data");
+            for (const row of data) {
+                if (!row || typeof row.id !== "string" || ids.has(row.id)) throw new Error("Invalid or duplicate public extension ID");
+                ids.add(row.id);
+            }
+            rows.push(...data);
+            if (rows.length > 10000) throw new Error("Public extension catalog exceeds the size limit");
+            if (data.length < pageSize) break;
+        }
+        return rows.map((value) => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid public extension entry");
+            const row = value as Record<string, unknown>;
+            if (
+                typeof row.id !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id) ||
+                row.kind !== "connection-provider" ||
+                typeof row.name !== "string" ||
+                !row.name.trim() ||
+                typeof row.package_name !== "string" ||
+                !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(row.package_name) ||
+                typeof row.description !== "string" ||
+                typeof row.publisher_name !== "string" ||
+                (row.status !== "active" && row.status !== "deprecated") ||
+                typeof row.version !== "string" ||
+                !valid(row.version) ||
+                typeof row.min_app_version !== "string" ||
+                !valid(row.min_app_version) ||
+                typeof row.tarball_url !== "string" ||
+                typeof row.integrity !== "string" ||
+                !/^sha512-[A-Za-z0-9+/]{86}==$/.test(row.integrity)
+            )
+                throw new Error("Invalid public extension entry");
+            const downloadUrl = new URL(row.tarball_url);
+            if (
+                downloadUrl.protocol !== "https:" ||
+                downloadUrl.host !== "registry.npmjs.org" ||
+                downloadUrl.username ||
+                downloadUrl.password ||
+                downloadUrl.search ||
+                downloadUrl.hash ||
+                !downloadUrl.pathname.endsWith(".tgz")
+            )
+                throw new Error("Invalid public extension tarball URL");
+            const currentVersion = this.publicCatalog!.appVersion;
+            const compatibilityError = !valid(currentVersion)
+                ? `Cannot determine compatibility with app version ${currentVersion}`
+                : lt(currentVersion, row.min_app_version)
+                  ? `Requires desktop app ${row.min_app_version} or newer`
+                  : undefined;
+            let readmeUrl: string | undefined;
+            if (typeof row.readme_url === "string") {
+                const url = new URL(row.readme_url);
+                if (url.protocol !== "https:" || url.username || url.password) throw new Error("Invalid public extension documentation URL");
+                readmeUrl = url.href;
+            }
+            return {
+                id: row.id,
+                kind: "connection-provider",
+                name: row.name,
+                packageName: row.package_name,
+                version: row.version,
+                description: row.description,
+                author: row.publisher_name,
+                sourceId: PUBLIC_EXTENSION_SOURCE_ID,
+                sourceLabel: "Power Platform ToolBox marketplace",
+                downloadUrl: downloadUrl.href,
+                integrity: row.integrity,
+                readmeUrl,
+                status: row.status,
+                minAppVersion: row.min_app_version,
+                compatibilityError,
+            };
+        });
+    }
+
+    async readUrl(url: string, limit: number): Promise<Buffer> {
+        let current = new URL(url);
+        for (let redirects = 0; redirects < 5; redirects++) {
+            if (current.protocol !== "https:" || current.username || current.password) throw new Error("Extension URLs must use HTTPS and cannot contain credentials");
+            const response = await this.request(current.href, { redirect: "manual", signal: AbortSignal.timeout(30000) });
+            if ([301, 302, 303, 307, 308].includes(response.status)) {
+                const location = response.headers.get("location");
+                if (!location) throw new Error("Extension download redirect is missing a location");
+                current = new URL(location, current);
+                continue;
+            }
+            if (!response.ok) throw new Error(`Extension request failed (HTTP ${response.status})`);
+            if (!response.body) throw new Error("Extension response has no body");
+            const reader = response.body.getReader();
+            const chunks: Buffer[] = [];
+            let size = 0;
+            try {
+                let complete = false;
+                while (!complete) {
+                    const { done, value } = await reader.read();
+                    if (done) {
+                        complete = true;
+                        continue;
+                    }
+                    size += value.byteLength;
+                    if (size > limit) throw new Error("Extension response exceeds the size limit");
+                    chunks.push(Buffer.from(value));
+                }
+            } finally {
+                await reader.cancel();
+            }
+            return Buffer.concat(chunks);
+        }
+        throw new Error("Too many extension redirects");
+    }
+
+    private async fetchPackages(): Promise<{ entries: CatalogPackage[]; issues: string[] }> {
+        const entries: CatalogPackage[] = [];
+        const issues: string[] = [];
+        const sources = this.sources();
+        if (sources.some((source) => source.id === PUBLIC_EXTENSION_SOURCE_ID && source.type === "builtin" && source.enabled)) {
+            try {
+                entries.push(...(await this.fetchPublic()));
+            } catch (error) {
+                issues.push(`Public marketplace: ${error instanceof Error ? error.message : "Could not load catalog"}`);
+            }
+        }
+        for (const source of sources.filter((item) => item.type === "private" && item.enabled)) {
+            try {
+                if (source.id === PUBLIC_EXTENSION_SOURCE_ID) throw new Error("Source ID conflicts with the public marketplace");
+                const sourceEntries: CatalogPackage[] = [];
+                const data: unknown = JSON.parse((await this.readUrl(source.url, 2 * 1024 * 1024)).toString("utf8"));
+                if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Catalog must be an object");
+                const extensions = (data as Record<string, unknown>).extensions;
+                if (extensions === undefined) continue;
+                if (!Array.isArray(extensions)) throw new Error("extensions must be an array");
+                const seen = new Set<string>();
+                for (const value of extensions) {
+                    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid extension entry");
+                    const row = value as Record<string, unknown>;
+                    if (
+                        typeof row.id !== "string" ||
+                        !/^[a-zA-Z0-9._-]{1,128}$/.test(row.id) ||
+                        seen.has(row.id) ||
+                        row.kind !== "connection-provider" ||
+                        typeof row.name !== "string" ||
+                        !row.name.trim() ||
+                        typeof row.packageName !== "string" ||
+                        !row.packageName.trim() ||
+                        typeof row.version !== "string" ||
+                        !row.version.trim() ||
+                        typeof row.downloadUrl !== "string"
+                    )
+                        throw new Error("Invalid or duplicate extension entry");
+                    seen.add(row.id);
+                    const downloadUrl = new URL(row.downloadUrl, source.url);
+                    if (downloadUrl.protocol !== "https:" || downloadUrl.username || downloadUrl.password) throw new Error("Package URL must use HTTPS");
+                    if (row.checksum !== undefined && (typeof row.checksum !== "string" || !/^[a-fA-F0-9]{64}$/.test(row.checksum))) throw new Error("Invalid SHA-256 checksum");
+                    sourceEntries.push({
+                        id: row.id,
+                        kind: "connection-provider",
+                        name: row.name,
+                        packageName: row.packageName,
+                        version: row.version,
+                        description: typeof row.description === "string" ? row.description : "",
+                        author: typeof row.author === "string" ? row.author : "",
+                        sourceId: source.id,
+                        sourceLabel: source.label,
+                        downloadUrl: downloadUrl.href,
+                        checksum: typeof row.checksum === "string" ? row.checksum : undefined,
+                        readmeUrl: typeof row.readmeUrl === "string" && row.readmeUrl.startsWith("https://") ? row.readmeUrl : undefined,
+                    });
+                }
+                entries.push(...sourceEntries);
+            } catch (error) {
+                issues.push(`${source.label}: ${error instanceof Error ? error.message : "Could not load catalog"}`);
+            }
+        }
+        return { entries, issues };
+    }
+
+    async fetch(): Promise<ExtensionCatalog> {
+        const { entries, issues } = await this.fetchPackages();
+        return { entries: entries.map(({ downloadUrl: _url, checksum: _checksum, integrity: _integrity, ...entry }) => entry), issues };
+    }
+
+    async find(sourceId: string, id: string): Promise<CatalogPackage> {
+        const { entries, issues } = await this.fetchPackages();
+        const entry = entries.find((candidate) => candidate.sourceId === sourceId && candidate.id === id);
+        if (!entry) throw new Error(`Extension is not available in the configured catalog${issues.length ? `: ${issues.join("; ")}` : ""}`);
+        if (entry.compatibilityError) throw new Error(entry.compatibilityError);
+        return entry;
+    }
+
+    async download(entry: CatalogPackage): Promise<Buffer> {
+        const data = await this.readUrl(entry.downloadUrl, 100 * 1024 * 1024);
+        if (entry.checksum && createHash("sha256").update(data).digest("hex") !== entry.checksum.toLowerCase()) {
+            throw new Error("Extension package checksum does not match the catalog");
+        }
+        if (entry.integrity && `sha512-${createHash("sha512").update(data).digest("base64")}` !== entry.integrity) {
+            throw new Error("Extension package integrity does not match the catalog");
+        }
+        return data;
+    }
+}

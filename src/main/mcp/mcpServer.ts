@@ -10,6 +10,7 @@ import { resolveConnectionSlots } from "../../common/connectionSlots";
 import { logError, logInfo } from "../../common/logger";
 import { Connection, McpClientConfigStatus, McpServerStatus, ToolManifest, ToolMetadata } from "../../common/types";
 import { AuthManager } from "../managers/authManager";
+import type { AzureApiManager } from "../managers/azureApiManager";
 import { ConnectionsManager } from "../managers/connectionsManager";
 import { DataverseManager } from "../managers/dataverseManager";
 import { HeadlessJobRecord, HeadlessToolInvocationManager } from "../managers/headlessToolInvocationManager";
@@ -259,6 +260,7 @@ export class McpServerManager {
     private authManager: AuthManager | null = null;
     private dataverseManager: DataverseManager | null = null;
     private powerPlatformManager: PowerPlatformManager | null = null;
+    private azureApiManager: AzureApiManager | null = null;
     private expectedToken: string;
     private agentToolsCache: { tools: AgentTool[] } | null = null;
     private headlessInvocationManager: HeadlessToolInvocationManager;
@@ -312,6 +314,10 @@ export class McpServerManager {
 
     setJobChangeHandler(handler: ((jobId: string) => void) | null): void {
         this.headlessInvocationManager.setJobChangeHandler(handler);
+    }
+
+    setAzureApiManager(manager: AzureApiManager): void {
+        this.azureApiManager = manager;
     }
 
     setStatusChangeHandler(handler: ((status: McpServerStatus, error?: string) => void) | null): void {
@@ -683,7 +689,7 @@ export class McpServerManager {
             throw new Error(`Connection '${connection.name}' is missing credentials. Complete it in the PPTB app before using it.`);
         }
 
-        let authResult: { accessToken: string; refreshToken?: string; expiresOn: Date; msalAccountId?: string } | null;
+        let authResult: { accessToken: string; refreshToken?: string; expiresOn: Date; msalAccountId?: string; environmentTenantId?: string } | null;
 
         switch (connection.authenticationType) {
             case "clientSecret":
@@ -705,6 +711,16 @@ export class McpServerManager {
                 break;
             case "connectionString":
                 throw new Error(`Connection '${connection.name}' uses unsupported authenticationType 'connectionString' for headless token acquisition.`);
+            case "external": {
+                // Extension providers may need user input (sign-in, justification), so only refresh previously opened connections silently
+                if (!connection.accessToken && !allowInteractive) {
+                    throw new SignInRequiredError(
+                        `Connection '${connection.name}' is provided by ${connection.providerName ?? "an extension"} and requires sign-in. Call ${AUTHENTICATE_CONNECTIONS_NAME} for it after the user confirms, then retry.`,
+                    );
+                }
+                const external = await this.connectionsManager.authenticateExternalConnection(connection.id, connection.accessToken ? "refresh" : "connect");
+                return external.accessToken;
+            }
             default:
                 throw new Error(`Unsupported authentication type for connection '${connection.name}'.`);
         }
@@ -715,6 +731,9 @@ export class McpServerManager {
             expiresOn: authResult.expiresOn,
             msalAccountId: authResult.msalAccountId,
         });
+        if (authResult.environmentTenantId) {
+            this.connectionsManager.updateConnection(connection.id, { tenantId: authResult.environmentTenantId }, { preserveAuthentication: true });
+        }
 
         return authResult.accessToken;
     }
@@ -1327,6 +1346,7 @@ export class McpServerManager {
                                         connectionNames: resolvedAuthContext.connectionNames,
                                         connectionUrls: resolvedAuthContext.connectionUrls,
                                         authTokens: resolvedAuthContext.authTokens,
+                                        timeoutMs: effectiveTimeoutMs,
                                         updateProgress: (percent, message) => {
                                             this.headlessInvocationManager.updateProgress(jobId, percent, message);
                                         },
@@ -1337,6 +1357,7 @@ export class McpServerManager {
                                         connectionsManager: this.connectionsManager ?? undefined,
                                         dataverseManager: this.dataverseManager ?? undefined,
                                         powerPlatformManager: this.powerPlatformManager ?? undefined,
+                                        azureApiManager: this.azureApiManager ?? undefined,
                                     },
                                 );
 

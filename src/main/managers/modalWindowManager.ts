@@ -100,6 +100,7 @@ export class ModalWindowManager {
             parent: this.mainWindow,
             modal: true,
             frame: false,
+            roundedCorners: false,
             transparent: true,
             resizable: this.currentOptions?.resizable ?? false,
             skipTaskbar: true,
@@ -208,6 +209,13 @@ export class ModalWindowManager {
         }
     }
 
+    /**
+     * The modal window, if it is currently shown. Used to parent secondary dialogs so they stack above it.
+     */
+    getVisibleModalWindow(): BrowserWindow | null {
+        return this.modalWindow && !this.modalWindow.isDestroyed() && this.modalWindow.isVisible() ? this.modalWindow : null;
+    }
+
     private bringModalToFront(): void {
         if (!this.currentOptions || !this.modalWindow || this.modalWindow.isDestroyed() || !this.modalWindow.isVisible()) {
             return;
@@ -243,6 +251,9 @@ export class ModalWindowManager {
             height: 100%;
             background: transparent;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        }
+        html {
+            clip-path: inset(0 round 8px);
         }
     </style>
 </head>
