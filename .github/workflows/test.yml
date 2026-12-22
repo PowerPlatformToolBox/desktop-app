@@ -90,7 +90,7 @@ jobs:
               run: pnpm exec playwright install --with-deps chromium
 
             - name: Install Linux display dependencies
-              run: sudo apt-get install -y xvfb libgtk-3-0 libnotify-dev libnss3 libxss1 libasound2t64
+              run: sudo apt-get install -y xvfb openbox x11-utils libgtk-3-0 libnotify-dev libnss3 libxss1 libasound2t64
 
             - name: Build application
               env:
@@ -104,9 +104,33 @@ jobs:
               run: pnpm run build
 
             - name: Run e2e tests
-              run: xvfb-run --auto-servernum pnpm run test:e2e --shard=${{ matrix.shard }}/2
+              run: |
+                  xvfb-run --auto-servernum sh -eu -c '
+                    openbox &
+                    wm_pid=$!
+                    trap "kill $wm_pid 2>/dev/null || true" EXIT
+                    ready=false
+                    attempt=0
+                    while [ "$attempt" -lt 100 ]; do
+                      if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id #"; then
+                        ready=true
+                        break
+                      fi
+                      if ! kill -0 "$wm_pid" 2>/dev/null; then
+                        break
+                      fi
+                      attempt=$((attempt + 1))
+                      sleep 0.1
+                    done
+                    if [ "$ready" != true ]; then
+                      echo "Openbox did not become ready" >&2
+                      exit 1
+                    fi
+                    pnpm run test:e2e --shard="$SHARD"/2
+                  '
               env:
                   CI: true
+                  SHARD: ${{ matrix.shard }}
 
             - name: Upload Playwright report
               if: always()
