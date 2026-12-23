@@ -60,6 +60,27 @@ for (const dark of [false, true]) {
                 await expect(page.getByRole("checkbox", { name: "Enable Power Platform API", exact: true })).not.toBeChecked();
             }
             const apiSection = page.getByRole("group", { name: "Additional APIs (Optional)", exact: true });
+            const auth = page.locator("#connection-authentication-type");
+            await auth.selectOption("azureIdentity");
+            await expect(page.getByLabel("Sign-in source")).toHaveValue("automatic");
+            await expect(page.getByRole("button", { name: "Test Connection" })).toBeVisible();
+            await expect(apiSection.getByRole("checkbox")).toHaveCount(3);
+            await expect(page.locator("#configure-app-btn")).toBeHidden();
+            await page.getByLabel("Sign-in source").selectOption("managedIdentity");
+            await expect(page.locator("#azure-identity-tenant")).toBeHidden();
+            await page.getByLabel("Sign-in source").selectOption("azureCli");
+            await expect(page.locator("#azure-identity-tenant")).toBeVisible();
+            await page.locator("#azure-identity-tenant").fill("11111111-1111-4111-8111-111111111111");
+            await page.getByRole("button", { name: "Test Connection" }).click();
+            expect(await page.evaluate(() => Reflect.get(window, "mockMessages").find((message: { channel: string }) => message.channel === "test")?.data)).toMatchObject({
+                authenticationType: "azureIdentity",
+                azureIdentitySource: "azureCli",
+                azureIdentityTenant: "11111111-1111-4111-8111-111111111111",
+                enabledForAzureAPI: edit,
+                enabledForPowerPlatformAPI: edit,
+            });
+            await auth.selectOption("interactive");
+            await expect(page.getByLabel("Sign-in source")).toBeHidden();
             await expect(apiSection.getByRole("checkbox")).toHaveCount(3);
             await expect(apiSection.getByRole("checkbox", { name: "Enable Power Platform API", exact: true })).toBeVisible();
             await expect(page.locator(".additional-api-details")).not.toHaveAttribute("open", "");

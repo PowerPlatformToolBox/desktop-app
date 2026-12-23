@@ -23,15 +23,29 @@ import { BrowserManager } from "./browserManager";
 import { EncryptionManager } from "./encryptionManager";
 import type { ProxyManager } from "./proxyManager";
 import { azureError, isAzureError } from "../../common/azureApi";
+import { AzureIdentitySession, identityAccount } from "./azureIdentity";
 
 /**
  * Manages authentication for Power Platform connections
  */
 export class AuthManager {
+    private identitySessions = new Map<string, AzureIdentitySession>();
+
+    async authenticateAzureIdentity(connection: Connection, resource?: string, signal?: AbortSignal, claims?: string) {
+        let session = this.identitySessions.get(connection.id);
+        if (!session) {
+            session = new AzureIdentitySession();
+            this.identitySessions.set(connection.id, session);
+        }
+        const result = await session.acquire(connection, resource, signal, claims);
+        if (!resource && !connection.accessToken) await this.validateEnvironmentAccess(connection, result.accessToken);
+        return result;
+    }
     private azureRenewals = new Map<string, Promise<string>>();
     private azureInteractive = new Set<string>();
 
     invalidateConnection(connectionId: string): void {
+        this.identitySessions.delete(connectionId);
         this.msalApps.delete(connectionId);
         this.msalAppFingerprints.delete(connectionId);
         this.confidentialApps.delete(connectionId);
@@ -41,6 +55,7 @@ export class AuthManager {
     }
 
     async getAzureAccount(connection: Connection): Promise<{ accountId: string; tenantId?: string; displayName?: string } | null> {
+        if (connection.authenticationType === "azureIdentity") return identityAccount(connection.accessToken);
         if (connection.authenticationType === "clientSecret") {
             return connection.clientId && connection.clientSecret && connection.tenantId ? { accountId: connection.clientId, tenantId: connection.tenantId } : null;
         }
@@ -57,6 +72,10 @@ export class AuthManager {
         if (!interactive && this.azureRenewals.has(key)) return this.azureRenewals.get(key)!;
         const acquire = async (): Promise<string> => {
             try {
+                if (connection.authenticationType === "azureIdentity") {
+                    const resource = scopes[0].startsWith("https://graph.microsoft.com/") ? "https://graph.microsoft.com" : "https://management.azure.com";
+                    return (await this.authenticateAzureIdentity(connection, resource, signal, claims)).accessToken;
+                }
                 if (connection.authenticationType === "clientSecret") {
                     if (!connection.clientId || !connection.clientSecret || !connection.tenantId) throw azureError("notConfigured", "Configure the connection's client ID, secret and tenant.");
                     const app = this.getConfidentialApp(connection.id, connection.clientId, connection.clientSecret, connection.tenantId);
@@ -985,7 +1004,7 @@ export class AuthManager {
     /**
      * Test connection by verifying the URL and attempting a simple authenticated request
      */
-    async testConnection(connection: Connection): Promise<boolean> {
+    async testConnection(connection: Connection): Promise<true | string> {
         try {
             // First, validate the URL format
             if (!connection.url || !connection.url.startsWith("https://")) {
@@ -994,8 +1013,15 @@ export class AuthManager {
 
             // Authenticate based on the authentication type
             let accessToken: string;
+            let identityMessage: string | undefined;
 
             switch (connection.authenticationType) {
+                case "azureIdentity": {
+                    const result = await new AzureIdentitySession().acquire(connection);
+                    accessToken = result.accessToken;
+                    identityMessage = `Connected to ${new URL(connection.url).hostname}\n${result.account?.displayName ?? "Signed in"} · ${result.source}`;
+                    break;
+                }
                 case "interactive": {
                     const interactiveResult = await this.authenticateInteractive(connection);
                     accessToken = interactiveResult.accessToken;
@@ -1027,7 +1053,7 @@ export class AuthManager {
 
             // If we get a UserId back, the connection is successful
             if (data.UserId) {
-                return true;
+                return identityMessage ?? true;
             }
 
             throw new Error("Connection test failed: Unable to verify identity");

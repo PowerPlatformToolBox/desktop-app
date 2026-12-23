@@ -2,6 +2,7 @@ import * as https from "https";
 import { logError, logWarn } from "../../common/logger";
 import { Connection } from "../../common/types";
 import { AuthManager } from "./authManager";
+import { identityAccount } from "./azureIdentity";
 import { ConnectionsManager } from "./connectionsManager";
 import type { ProxyManager } from "./proxyManager";
 import type { PowerPlatformRawOptions, PowerPlatformRawResponse } from "../../common/powerplatformApi";
@@ -110,11 +111,14 @@ export class PowerPlatformManager {
             options?.requireDelegatedAuthentication || (category === "CopilotStudio" && /^\/copilotstudio\/licensing\/reports(?:\/|$)/i.test(decodeURIComponent(new URL(url).pathname)));
         if (requiresDelegated) {
             const connection = this.connectionsManager.getConnectionById(connectionId);
-            if (!connection || (connection.authenticationType !== "interactive" && connection.authenticationType !== "usernamePassword")) {
+            if (!connection || !["interactive", "usernamePassword", "azureIdentity"].includes(connection.authenticationType)) {
                 throw new Error("This Power Platform request requires a delegated user connection. Select a user-authenticated connection.");
             }
         }
-        const { accessToken } = await this.getConnectionWithToken(connectionId);
+        const { connection, accessToken } = await this.getConnectionWithToken(connectionId);
+        if (requiresDelegated && connection.authenticationType === "azureIdentity" && identityAccount(accessToken)?.application !== false) {
+            throw new Error("This Power Platform request requires a delegated user connection.");
+        }
         return this.makeHttpRequest(url, normalizedMethod, accessToken, body, customHeaders, true);
     }
 
@@ -185,6 +189,11 @@ export class PowerPlatformManager {
             throw new Error(`Connection ${connectionId} not found. Please ensure the connection exists.`);
         }
 
+        if (connection.authenticationType === "azureIdentity") {
+            if (!connection.enabledForPowerPlatformAPI) throw new Error("Enable the Power Platform API in the connection settings.");
+            const result = await this.authManager.authenticateAzureIdentity(connection, "https://api.powerplatform.com");
+            return { connection, accessToken: result.accessToken };
+        }
         const getScopes = (): string[] => ["https://api.powerplatform.com/.default"];
 
         if (connection.authenticationType === "external") {

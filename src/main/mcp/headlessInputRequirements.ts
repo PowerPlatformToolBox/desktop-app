@@ -102,6 +102,7 @@ export function getConnectionAuthStatus(connection: Connection, now = Date.now()
         return "signed-in";
     }
     switch (connection.authenticationType) {
+        case "azureIdentity":
         case "clientSecret":
         case "usernamePassword":
             return "refreshable";

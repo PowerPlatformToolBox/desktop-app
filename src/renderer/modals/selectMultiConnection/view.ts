@@ -183,6 +183,7 @@ export function getSelectMultiConnectionModalView(isDarkTheme: boolean, optionsO
                     <select id="multi-connection-auth-filter" class="modal-filter-select">
                         <option value="">All Auth Types</option>
                         <option value="interactive">Microsoft Login</option>
+                        <option value="azureIdentity">Azure Identity</option>
                         <option value="clientSecret">Client Secret</option>
                         <option value="usernamePassword">Username/Password</option>
                     </select>
@@ -297,7 +298,7 @@ function getConnectionSlotsModalView(isDarkTheme: boolean, options: SelectMultiC
                     <div class="modal-filter-dropdown" id="multi-connection-filter-dropdown" style="display:none">
                         <div class="modal-filter-section"><div class="modal-filter-title">Sort By</div><select id="multi-connection-sort" class="modal-filter-select"><option value="last-used">Last Used</option><option value="name-asc">Name (A-Z)</option><option value="name-desc">Name (Z-A)</option><option value="environment">Environment Type</option></select></div>
                         <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Environment</div><select id="multi-connection-env-filter" class="modal-filter-select"><option value="">All Environments</option><option value="Dev">Dev</option><option value="Test">Test</option><option value="UAT">UAT</option><option value="Production">Production</option></select></div>
-                        <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Authentication</div><select id="multi-connection-auth-filter" class="modal-filter-select"><option value="">All Auth Types</option><option value="interactive">Microsoft Login</option><option value="clientSecret">Client Secret</option><option value="usernamePassword">Username/Password</option></select></div>
+                        <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Authentication</div><select id="multi-connection-auth-filter" class="modal-filter-select"><option value="">All Auth Types</option><option value="interactive">Microsoft Login</option><option value="azureIdentity">Azure Identity</option><option value="clientSecret">Client Secret</option><option value="usernamePassword">Username/Password</option></select></div>
                         <div class="modal-filter-divider"></div><div class="modal-filter-section"><div class="modal-filter-title">Category</div><select id="multi-connection-category-filter" class="modal-filter-select"><option value="">All Categories</option></select></div>
                     </div>
                 </div>

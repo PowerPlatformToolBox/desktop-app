@@ -25,7 +25,7 @@ export interface ConnectionsAPI {
     getDeleteBlocker: (id: string) => Promise<string | null>;
     getAll: () => Promise<Connection[]>;
     getById: (connectionId: string) => Promise<Connection | null>;
-    test: (connection: Connection) => Promise<{ success: boolean; error?: string }>;
+    test: (connection: Connection) => Promise<{ success: boolean; message?: string; error?: string }>;
     isTokenExpired: (connectionId: string) => Promise<boolean>;
     refreshToken: (connectionId: string) => Promise<{ success: boolean }>;
     authenticate: (connectionId: string) => Promise<void>;

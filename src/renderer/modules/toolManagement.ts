@@ -403,6 +403,9 @@ export async function launchTool(toolId: string, options?: LaunchToolOptions): P
 
             try {
                 const connection = await window.toolboxAPI.connections.getById(connectionId);
+                if (connection?.authenticationType === "azureIdentity" && (!connection.accessToken || !connection.tokenExpiry || Date.parse(connection.tokenExpiry) <= Date.now() + 300000)) {
+                    await window.toolboxAPI.connections.authenticate(connectionId);
+                }
                 return connection ? connection.id : null;
             } catch (error) {
                 logWarn(`Failed to resolve connection ${connectionId}`, { error: error instanceof Error ? error.message : String(error) });

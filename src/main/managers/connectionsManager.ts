@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { isAzureIdentitySource } from "../../common/types/connection";
 import Store from "electron-store";
 import { logInfo } from "../../common/logger";
 import { Connection, isExternalConnectionId, ProviderAuthenticateToolContext } from "../../common/types";
@@ -49,7 +50,7 @@ const EXPORT_EXCLUDED_FIELDS: (keyof Connection)[] = [
 const REQUIRED_IMPORT_FIELDS: (keyof Connection)[] = ["name", "url", "environment", "authenticationType"];
 
 const VALID_ENVIRONMENTS = new Set(["Dev", "Test", "UAT", "Production"]);
-const VALID_AUTH_TYPES = new Set(["interactive", "clientSecret", "usernamePassword", "connectionString"]);
+const VALID_AUTH_TYPES = new Set(["interactive", "azureIdentity", "clientSecret", "usernamePassword", "connectionString"]);
 
 /**
  * Manages Dataverse connections with encryption for sensitive data
@@ -94,6 +95,16 @@ export class ConnectionsManager {
      */
     private normalizeConnectionForStorage(connection: Connection): Connection {
         const decrypted = this.encryptionManager.decryptFields(connection, SENSITIVE_CONNECTION_FIELDS);
+        if (decrypted.authenticationType === "azureIdentity") {
+            delete decrypted.clientId;
+            delete decrypted.clientSecret;
+            delete decrypted.username;
+            delete decrypted.password;
+            delete decrypted.hasIncompleteCredentials;
+            if (decrypted.azureIdentitySource === "managedIdentity") delete decrypted.tenantId;
+        } else {
+            delete decrypted.azureIdentitySource;
+        }
         return this.encryptionManager.encryptFields(decrypted, SENSITIVE_CONNECTION_FIELDS);
     }
 
@@ -233,7 +244,7 @@ export class ConnectionsManager {
             const existingConnection = this.encryptionManager.decryptFields(connections[index], SENSITIVE_CONNECTION_FIELDS);
             const decryptedUpdates = this.encryptionManager.decryptFields(updates as Connection, SENSITIVE_CONNECTION_FIELDS);
             const mergedConnection = { ...existingConnection, ...decryptedUpdates };
-            const credentialsChanged = (["url", "authenticationType", "clientId", "clientSecret", "tenantId", "username", "password"] as const).some(
+            const credentialsChanged = (["url", "authenticationType", "azureIdentitySource", "clientId", "clientSecret", "tenantId", "username", "password"] as const).some(
                 (key) => key in updates && existingConnection[key] !== mergedConnection[key],
             );
             const azureChanged =
@@ -552,6 +563,10 @@ export class ConnectionsManager {
 
             // Determine if credentials are incomplete for this auth type
             const authType = entry.authenticationType as string;
+            if (authType === "azureIdentity" && entry.azureIdentitySource !== undefined && !isAzureIdentitySource(entry.azureIdentitySource)) {
+                warnings.push(`Skipped "${connName}": invalid Azure Identity source.`);
+                continue;
+            }
             let hasIncompleteCredentials = false;
 
             if (authType === "clientSecret") {
@@ -579,6 +594,7 @@ export class ConnectionsManager {
                 url: entry.url as string,
                 environment: entry.environment as Connection["environment"],
                 authenticationType: entry.authenticationType as Connection["authenticationType"],
+                azureIdentitySource: isAzureIdentitySource(entry.azureIdentitySource) ? entry.azureIdentitySource : undefined,
                 createdAt: typeof entry.createdAt === "string" ? entry.createdAt : new Date().toISOString(),
                 clientId: typeof entry.clientId === "string" ? entry.clientId : undefined,
                 clientSecret: typeof entry.clientSecret === "string" ? entry.clientSecret : undefined,
@@ -598,7 +614,7 @@ export class ConnectionsManager {
             };
 
             // Encrypt sensitive fields and persist
-            const encryptedConnection = this.encryptionManager.encryptFields(newConnection, SENSITIVE_CONNECTION_FIELDS);
+            const encryptedConnection = this.normalizeConnectionForStorage(newConnection);
             existingConnections.push(encryptedConnection);
             imported++;
         }
