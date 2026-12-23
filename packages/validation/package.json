@@ -50,6 +50,6 @@
         "typescript": "^5.4.0"
     },
     "dependencies": {
-        "tar": "^8.1.2"
+        "tar": "^8.1.3"
     }
 }
