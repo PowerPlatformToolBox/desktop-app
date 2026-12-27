@@ -668,7 +668,7 @@ export async function saveSettings(): Promise<void> {
     const previewFeatures = collectPreviewFeatureFlagsFromSettingsPanel();
     const enablePreviewFeatures = Object.values(previewFeatures).some((enabled) => enabled === true);
     const marketplaceSources = collectMarketplaceSourcesFromSettingsPanel();
-    if (!validateUrls(marketplaceSources, "Marketplace")) return;
+    if (!validateUrls(marketplaceSources.filter(src => src.type === "private"), "Marketplace")) return;
     const nugetFeeds = collectNuGetFeedsFromSettingsPanel();
     if (!validateUrls(nugetFeeds, "NuGet Feed")) return;
     const sentryTelemetryConsent = normalizeTelemetryConsent(sentryTelemetryConsentSelect?.value);
