@@ -91,6 +91,11 @@ export class ToolManager extends EventEmitter {
         return this.registryManager;
     }
 
+    /** Set the provider used to acquire Entra tokens for authenticated marketplace sources. */
+    setMarketplaceTokenProvider(provider: import("../utils/marketplaceAuth").MarketplaceTokenProvider): void {
+        this.registryManager.setMarketplaceTokenProvider(provider);
+    }
+
     private createToolFromInstalledManifest(manifest: ToolManifest): Tool {
         const tool: Tool = {
             id: manifest.id,

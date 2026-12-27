@@ -88,6 +88,72 @@ describe("ExtensionCatalogManager", () => {
         await expect(manager.find("builtin-pptb", publicEntry.id)).rejects.toThrow("Requires desktop app 1.2.8");
     });
 
+    it("maps status and minimum app version for private entries and gates incompatible installs", async () => {
+        const extensions = [
+            { ...entry, status: "deprecated", minAppVersion: "1.2.0", readmeUrl: "https://example.test/docs" },
+            { ...entry, id: "too-new", packageName: "too-new", minAppVersion: "2.0.0" },
+            { ...entry, id: "archived", packageName: "archived", status: "archived" },
+        ];
+        const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions })));
+        const manager = new ExtensionCatalogManager(() => [source], fetcher, publicConfig);
+        const catalog = await manager.fetch();
+        expect(catalog.issues).toEqual([]);
+        expect(catalog.entries).toEqual([
+            expect.objectContaining({ id: "provider", status: "deprecated", minAppVersion: "1.2.0", readmeUrl: "https://example.test/docs", compatibilityError: undefined }),
+            expect.objectContaining({ id: "too-new", status: "active", minAppVersion: "2.0.0", compatibilityError: "Requires desktop app 2.0.0 or newer" }),
+        ]);
+        await expect(manager.find("private", "too-new")).rejects.toThrow("Requires desktop app 2.0.0 or newer");
+    });
+
+    it("does not gate private entries on compatibility when the app version is unknown", async () => {
+        const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions: [{ ...entry, minAppVersion: "2.0.0" }] })));
+        const catalog = await new ExtensionCatalogManager(() => [source], fetcher).fetch();
+        expect(catalog.entries[0]).toMatchObject({ minAppVersion: "2.0.0", compatibilityError: undefined });
+    });
+
+    it("rejects a private source with an invalid minimum app version", async () => {
+        const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions: [{ ...entry, minAppVersion: "not-semver" }] })));
+        const catalog = await new ExtensionCatalogManager(() => [source], fetcher, publicConfig).fetch();
+        expect(catalog.entries).toEqual([]);
+        expect(catalog.issues).toEqual([expect.stringContaining("Invalid extension minimum app version")]);
+    });
+
+    it("authenticates private sources with Entra and answers bearer challenges", async () => {
+        const authSource: MarketplaceSource = { ...source, auth: { type: "entra", clientId: "client-1" } };
+        const token = jest.fn(async (_src: MarketplaceSource, options: { interactive: boolean; tenantId?: string }) => (options.tenantId ? "token-tenant" : "token-default"));
+        const data = Buffer.from("archive");
+        const checksum = createHash("sha256").update(data).digest("hex");
+        const fetcher = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+            const headers = (init?.headers ?? {}) as Record<string, string>;
+            expect(headers["x-ms-version"]).toBeDefined();
+            if (headers.Authorization === "Bearer token-default") {
+                return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer authorization_uri="https://login.microsoftonline.com/tenant-123/oauth2/authorize"' } });
+            }
+            expect(headers.Authorization).toBe("Bearer token-tenant");
+            return new Response(String(url).endsWith("registry.json") ? JSON.stringify({ extensions: [{ ...entry, checksum }] }) : data);
+        });
+        const manager = new ExtensionCatalogManager(() => [authSource], fetcher, undefined, token);
+
+        const catalog = await manager.fetch();
+
+        expect(catalog.issues).toEqual([]);
+        expect(catalog.entries).toEqual([expect.objectContaining({ id: "provider" })]);
+        expect(token).toHaveBeenCalledWith(expect.objectContaining({ id: "private" }), { interactive: false, tenantId: undefined });
+        expect(token).toHaveBeenCalledWith(expect.objectContaining({ id: "private" }), { interactive: false, tenantId: "tenant-123" });
+        await expect(manager.download(await manager.find("private", "provider"))).resolves.toEqual(data);
+    });
+
+    it("reports a sign-in-required issue when silent authentication fails for a private source", async () => {
+        const authSource: MarketplaceSource = { ...source, auth: { type: "entra", clientId: "client-1" } };
+        const fetcher = jest.fn();
+        const token = jest.fn().mockRejectedValue(new Error("Sign-in required. Use the Sign in action on the Marketplace banner to authenticate this source."));
+        const catalog = await new ExtensionCatalogManager(() => [authSource], fetcher as unknown as typeof fetch, undefined, token).fetch();
+
+        expect(catalog.entries).toEqual([]);
+        expect(catalog.issues).toEqual([expect.stringContaining("Sign-in required")]);
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it("rejects malformed entries without leaking partial source results", async () => {
         const fetcher = jest.fn(async () => new Response(JSON.stringify({ extensions: [entry, { ...entry }] })));
         const catalog = await new ExtensionCatalogManager(() => [source], fetcher).fetch();

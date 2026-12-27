@@ -50,6 +50,7 @@ export function nativeWorkerConsentSnapshot(identity: NativeWorkerIdentity, work
             rollForward: normalized.dotnet.rollForward,
         },
         platforms: [...normalized.platforms].sort(),
+        ...(normalized.source ? { source: normalized.source } : {}),
     };
     const sourceValue = identity.source ?? { kind: "nuget.org" as const, url: DOTNET_NUGET_ORG_SOURCE };
     let source: DotNetPackageSource;
@@ -64,6 +65,14 @@ export function nativeWorkerConsentSnapshot(identity: NativeWorkerIdentity, work
         /^[A-Za-z0-9+/]{86}==$/.test(sourceValue.packageSha512)
     ) {
         source = { kind: "local-feed", path: sourceValue.path, packageSha512: sourceValue.packageSha512 };
+    } else if (
+        sourceValue.kind === "remote-feed" &&
+        Object.keys(sourceValue).sort().join(",") === "kind,url" &&
+        typeof sourceValue.url === "string" &&
+        sourceValue.url.startsWith("https://") &&
+        sourceValue.url === declaration.source
+    ) {
+        source = { kind: "remote-feed", url: sourceValue.url };
     } else {
         throw new Error("Invalid native worker package source");
     }

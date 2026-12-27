@@ -95,6 +95,8 @@ export const TOOL_CHANNELS = {
     OPEN_DIRECTORY_PICKER: "open-directory-picker",
     FETCH_REGISTRY_TOOLS: "fetch-registry-tools",
     GET_REGISTRY_ISSUES: "get-registry-issues",
+    /** Interactive Microsoft Entra sign-in for an authenticated private marketplace source. */
+    SIGN_IN_MARKETPLACE_SOURCE: "sign-in-marketplace-source",
     FETCH_COMMUNITY_LINKS: "fetch-community-links",
     FETCH_SPONSORS: "fetch-sponsors",
     INSTALL_TOOL_FROM_REGISTRY: "install-tool-from-registry",

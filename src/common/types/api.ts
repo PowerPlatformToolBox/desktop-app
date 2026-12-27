@@ -422,6 +422,8 @@ export interface ToolboxAPI {
     // Registry-based tools
     fetchRegistryTools: (options?: { forceRefresh?: boolean }) => Promise<ToolRegistryEntry[]>;
     getRegistryIssues: () => Promise<MarketplaceSourceIssue[]>;
+    /** Interactive Microsoft Entra sign-in for an authenticated private marketplace source. */
+    signInMarketplaceSource: (sourceId: string) => Promise<void>;
     fetchCommunityLinks: () => Promise<CommunityLinksCollection | null>;
     fetchSponsors: () => Promise<unknown>;
     installToolFromRegistry: (toolId: string) => Promise<{ manifest: ToolManifest; tool: Tool }>;

@@ -249,6 +249,90 @@ describe("SettingsManager", () => {
 
             expect(manager.getMarketplaceSources().find((source) => source.id === "builtin-pptb")?.enabled).toBe(false);
         });
+
+        it("keeps well-formed Entra auth configurations and drops malformed ones", () => {
+            const base = { type: "private" as const, url: "https://contoso.blob.core.windows.net/tools/registry.json", enabled: true };
+            manager.updateUserSettings({
+                marketplaceSources: [
+                    { ...base, id: "with-auth", label: "With auth", auth: { type: "entra", clientId: "  client-1  ", tenantId: " tenant-1 " } },
+                    { ...base, id: "no-client", label: "No client", auth: { type: "entra", clientId: "  " } },
+                    { ...base, id: "wrong-type", label: "Wrong type", auth: { type: "sas", clientId: "client-2" } as unknown as MarketplaceSource["auth"] },
+                ],
+            });
+
+            const sources = manager.getMarketplaceSources();
+            expect(sources.find((source) => source.id === "with-auth")?.auth).toEqual({ type: "entra", clientId: "client-1", tenantId: "tenant-1" });
+            expect(sources.find((source) => source.id === "no-client")?.auth).toBeUndefined();
+            expect(sources.find((source) => source.id === "wrong-type")?.auth).toBeUndefined();
+        });
+
+        it.each([
+            ["https://contoso.blob.core.windows.net/tools/registry.json", true],
+            ["https://contoso.blob.core.usgovcloudapi.net/tools/registry.json", true],
+            ["https://contoso.blob.core.chinacloudapi.cn/tools/registry.json", true],
+            ["http://contoso.blob.core.windows.net/tools/registry.json", false],
+            ["https://marketplace.example/registry.json", false],
+            ["https://contoso.blob.core.windows.net.attacker.example/registry.json", false],
+            ["https://attacker.example/contoso.blob.core.windows.net/registry.json", false],
+            ["https://user:password@contoso.blob.core.windows.net/tools/registry.json", false],
+        ])("enforces marketplace auth host restrictions for %s", (url, allowed) => {
+            manager.updateUserSettings({
+                marketplaceSources: [{ id: "secure-source", type: "private", label: "Secure source", enabled: true, url, auth: { type: "entra", clientId: "client" } }],
+            });
+            expect(!!manager.getMarketplaceSources().find((source) => source.id === "secure-source")?.auth).toBe(allowed);
+        });
+    });
+
+    describe("nuget feeds", () => {
+        it("normalizes feeds, drops invalid URLs, and encrypts basic credentials", () => {
+            manager.setSetting("nugetFeeds", [
+                { id: "ado-basic", url: " https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json ", auth: { type: "basic", username: "any", password: "secret-pat" } },
+                { id: "ado-entra", url: "https://pkgs.dev.azure.com/contoso/_packaging/other/nuget/v3/index.json", auth: { type: "entra", clientId: " client-1 " } },
+                { id: "insecure", url: "http://feed.example/index.json" },
+                { id: "not-index", url: "https://feed.example/v3/" },
+            ]);
+
+            const feeds = manager.getNuGetFeeds();
+            expect(feeds.map((feed) => feed.id)).toEqual(["ado-basic", "ado-entra"]);
+            const basic = feeds[0];
+            expect(basic.url).toBe("https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json");
+            expect(basic.auth).toMatchObject({ type: "basic", username: "any" });
+            expect(basic.auth).not.toHaveProperty("password");
+            expect((basic.auth as { encryptedPassword?: string }).encryptedPassword).not.toBe("secret-pat");
+            expect(manager.decryptNuGetFeedPassword(basic)).toBe("secret-pat");
+            expect(feeds[1].auth).toEqual({ type: "entra", clientId: "client-1" });
+        });
+
+        it("keeps an existing encrypted secret when no new password is supplied", () => {
+            const url = "https://pkgs.dev.azure.com/contoso/_packaging/tools/nuget/v3/index.json";
+            manager.setSetting("nugetFeeds", [{ id: "ado", url, auth: { type: "basic", password: "secret-pat" } }]);
+            const stored = manager.getNuGetFeeds()[0];
+            manager.setSetting("nugetFeeds", [stored]);
+            expect(manager.decryptNuGetFeedPassword(manager.getNuGetFeeds()[0])).toBe("secret-pat");
+        });
+
+        it.each(["setSetting", "updateUserSettings"] as const)("drops saved credentials on a feed URL change via %s", (method) => {
+            const url = "https://feed.example/original/index.json";
+            manager.setSetting("nugetFeeds", [{ id: "feed", url, auth: { type: "basic", password: "secret-pat" } }]);
+            const stored = manager.getNuGetFeeds()[0];
+            const changed = [{ ...stored, url: "https://other.example/new/index.json" }];
+            if (method === "setSetting") manager.setSetting("nugetFeeds", changed);
+            else manager.updateUserSettings({ nugetFeeds: changed });
+            expect(manager.getNuGetFeeds()[0].auth).toBeUndefined();
+        });
+
+        it("drops saved credentials when the feed path changes on the same host", () => {
+            manager.setSetting("nugetFeeds", [{ id: "feed", url: "https://feed.example/original/index.json", auth: { type: "basic", password: "secret-pat" } }]);
+            const stored = manager.getNuGetFeeds()[0];
+            manager.setSetting("nugetFeeds", [{ ...stored, url: "https://feed.example/another/index.json" }]);
+            expect(manager.getNuGetFeeds()[0].auth).toBeUndefined();
+        });
+
+        it("accepts an explicitly supplied new credential after a feed URL change", () => {
+            manager.setSetting("nugetFeeds", [{ id: "feed", url: "https://feed.example/index.json", auth: { type: "basic", password: "old-pat" } }]);
+            manager.setSetting("nugetFeeds", [{ id: "feed", url: "https://other.example/index.json", auth: { type: "basic", password: "new-pat" } }]);
+            expect(manager.decryptNuGetFeedPassword(manager.getNuGetFeeds()[0])).toBe("new-pat");
+        });
     });
 
     // -----------------------------------------------------------------------

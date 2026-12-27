@@ -405,7 +405,7 @@ export class DataverseManager {
             webresource: "webresourceset",
             relationshipdefinition: "RelationshipDefinitions",
             teamprofiles: "teamprofilescollection",
-            roleprivileges: "roleprivilegescollection"
+            roleprivileges: "roleprivilegescollection",
         };
 
         const lowerName = entityLogicalName.toLowerCase();
