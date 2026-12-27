@@ -18,6 +18,7 @@ import { openRateToolModal } from "./rateToolModal";
 import { openReportConcernModal } from "./reportConcernModal";
 import { switchSidebar } from "./sidebarManagement";
 import { launchTool } from "./toolManagement";
+import trashIcon from "../icons/light/trash.svg?raw";
 
 let activeToolContextMenu: { menu: HTMLElement; anchor: HTMLElement; cleanup: () => void } | null = null;
 const bulkToolUpdateState = new ToolUpdateState();
@@ -652,11 +653,11 @@ function showToolContextMenu(tool: ToolDetail & { isFavorite?: boolean; hasUpdat
     closeActiveToolContextMenu();
 
     const favoriteIconPath = tool.isFavorite ? (isDarkTheme ? "icons/dark/star-filled.svg" : "icons/light/star-filled.svg") : isDarkTheme ? "icons/dark/star.svg" : "icons/light/star.svg";
-    const detailsIconPath = isDarkTheme ? "icons/dark/info_filled.svg" : "icons/light/info_filled.svg";
-    const rateIconPath = isDarkTheme ? "icons/dark/star.svg" : "icons/light/star.svg";
-    const updateIconPath = isDarkTheme ? "icons/dark/update.svg" : "icons/light/update.svg";
-    const uninstallIconPath = isDarkTheme ? "icons/dark/trash.svg" : "icons/light/trash.svg";
-    const repositoryIconPath = isDarkTheme ? "icons/dark/marketplace.svg" : "icons/light/marketplace.svg";
+    const updateIconPath = isDarkTheme ? "icons/dark/arrow-circle-up-sparkle.svg" : "icons/light/arrow-circle-up-sparkle.svg";
+    const detailsIconPath = isDarkTheme ? "icons/dark/info.svg" : "icons/light/info.svg";
+    const repositoryIconPath = isDarkTheme ? "icons/dark/code.svg" : "icons/light/code.svg";
+    const rateIconPath = isDarkTheme ? "icons/dark/star-edit.svg" : "icons/light/star-edit.svg";
+    const feedbackIconPath = isDarkTheme ? "icons/dark/person-feedback.svg" : "icons/light/person-feedback.svg";
     const reportIconPath = isDarkTheme ? "icons/dark/report.svg" : "icons/light/report.svg";
     const libraryTool = getToolLibrary().find((libraryEntry) => libraryEntry.id === tool.id);
     const repositoryUrl = normalizeRepositoryUrl(tool.repository || libraryTool?.repository);
@@ -670,6 +671,8 @@ function showToolContextMenu(tool: ToolDetail & { isFavorite?: boolean; hasUpdat
     menu.style.position = "fixed";
     menu.style.zIndex = "50000";
     menu.style.userSelect = "none";
+
+    const separator = `<div class="context-menu-separator" role="separator"></div>`;
     menu.innerHTML = `
         <div class="context-menu-item" data-menu-action="favorite">
             <img src="${favoriteIconPath}" class="context-menu-icon" alt="" />
@@ -683,13 +686,10 @@ function showToolContextMenu(tool: ToolDetail & { isFavorite?: boolean; hasUpdat
         </div>`
                 : ""
         }
+       ${separator}
         <div class="context-menu-item" data-menu-action="details">
             <img src="${detailsIconPath}" class="context-menu-icon" alt="" />
-            <span>See Details</span>
-        </div>
-        <div class="context-menu-item" data-menu-action="rate" style="display:none" aria-hidden="true">
-            <img src="${rateIconPath}" class="context-menu-icon" alt="" />
-            <span>Rate this tool</span>
+            <span>Tool Details</span>
         </div>
         ${
             repositoryUrl
@@ -699,21 +699,26 @@ function showToolContextMenu(tool: ToolDetail & { isFavorite?: boolean; hasUpdat
         </div>`
                 : ""
         }
+        <div class="context-menu-item" data-menu-action="rate" style="display:none" aria-hidden="true">
+            <img src="${rateIconPath}" class="context-menu-icon" alt="" />
+            <span>Rate this tool</span>
+        </div>
         ${
             issueUrl
                 ? `<div class="context-menu-item" data-menu-action="issue">
-            <img src="${reportIconPath}" class="context-menu-icon" alt="" />
-            <span>Tool Feedback</span>
+            <img src="${feedbackIconPath}" class="context-menu-icon" alt="" />
+            <span>Send Feedback</span>
         </div>`
                 : ""
         }
-        <div class="context-menu-item" data-menu-action="uninstall">
-            <img src="${uninstallIconPath}" class="context-menu-icon" alt="" />
-            <span>Uninstall</span>
-        </div>
+        ${separator}
         <div class="context-menu-item" data-menu-action="report-concern">
             <img src="${reportIconPath}" class="context-menu-icon" alt="" />
             <span>Report a Concern</span>
+        </div>
+        <div class="context-menu-item danger" data-menu-action="uninstall">
+            <span class="context-menu-icon" aria-hidden="true">${trashIcon}</span>
+            <span>Uninstall</span>
         </div>
     `;
 

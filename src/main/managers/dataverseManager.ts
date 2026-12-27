@@ -404,6 +404,7 @@ export class DataverseManager {
             principalobjectaccess: "principalobjectaccessset",
             webresource: "webresourceset",
             relationshipdefinition: "RelationshipDefinitions",
+            teamprofiles: "teamprofilescollection",
             roleprivileges: "roleprivilegescollection"
         };
 

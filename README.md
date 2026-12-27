@@ -120,6 +120,7 @@
     - User settings for the ToolBox application
     - Individual tool-specific settings
     - Category and environment color thickness must be whole numbers from 1 to 10 pixels; invalid keyboard input blocks saving and displays a validation message.
+    - The main window's size, position, and maximized state are restored on startup. If a display is disconnected, the window is moved onto an available display.
 - **🎨 Modern Interface**: Built with Microsoft Fluent UI components for a consistent, accessible experience aligned with Power Platform
 - **📡 Event-Driven API**: ToolBox provides its own APIs that emit events
 - **🔔 Notifications**: Built-in notification system to keep users informed
@@ -147,7 +148,7 @@ Visit the [Releases page](https://github.com/PowerPlatformToolBox/desktop-app/re
 
 ### Building from Source
 
-To build the application for your platform:
+To build the application for your platform, use Node.js 22.12.0 or later and pnpm 10.18.3:
 
 ```bash
 # Install dependencies

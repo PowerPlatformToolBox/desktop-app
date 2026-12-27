@@ -3,6 +3,7 @@
 import { normalizeTelemetryConsent } from "../../../../src/common/telemetryConsent";
 import { MarketplaceSource } from "../../../../src/common/types";
 import { SettingsManager } from "../../../../src/main/managers/settingsManager";
+import { MainWindowStateTracker, resolveMainWindowState } from "../../../../src/main/utils/mainWindowState";
 
 // electron-store is replaced by the manual mock at tests/__mocks__/electron-store.ts
 
@@ -11,6 +12,65 @@ describe("SettingsManager", () => {
 
     beforeEach(() => {
         manager = new SettingsManager();
+    });
+
+    describe("main window state", () => {
+        const primary = { x: 0, y: 25, width: 1440, height: 875 };
+        const secondary = { x: 1440, y: 0, width: 1920, height: 1080 };
+        const state = { bounds: { x: 1500, y: 100, width: 1200, height: 800 }, isMaximized: true };
+
+        it("restores normal bounds and maximized state on an available display", () => {
+            expect(resolveMainWindowState(state, [primary, secondary], primary)).toEqual(state);
+        });
+
+        it("moves a disconnected window onto the primary display and fits oversized windows", () => {
+            expect(resolveMainWindowState(state, [primary], primary)).toEqual({
+                bounds: { x: 120, y: 62, width: 1200, height: 800 },
+                isMaximized: true,
+            });
+            expect(resolveMainWindowState({ bounds: { x: -100, y: 0, width: 2000, height: 2000 }, isMaximized: false }, [primary], primary)).toEqual({
+                bounds: primary,
+                isMaximized: false,
+            });
+        });
+
+        it("rejects malformed or invalid saved window state", () => {
+            expect(resolveMainWindowState({ bounds: { x: 0, y: 0, width: -1, height: 800 }, isMaximized: false }, [primary], primary)).toBeUndefined();
+            expect(resolveMainWindowState({ bounds: state.bounds, isMaximized: "yes" }, [primary], primary)).toBeUndefined();
+            expect(resolveMainWindowState(null, [primary], primary)).toBeUndefined();
+        });
+
+        it("saves normal bounds and maximized state, even when minimized or full screen at close", () => {
+            jest.useFakeTimers();
+            try {
+                const window = {
+                    getNormalBounds: jest.fn().mockReturnValue(state.bounds),
+                    isMaximized: jest.fn().mockReturnValue(false),
+                    isMinimized: jest.fn().mockReturnValue(false),
+                    isFullScreen: jest.fn().mockReturnValue(false),
+                };
+                const save = jest.fn();
+                const tracker = new MainWindowStateTracker(window, save);
+                window.isMaximized.mockReturnValue(true);
+                window.getNormalBounds.mockReturnValue({ x: 0, y: 0, width: 1440, height: 900 });
+                tracker.scheduleSave();
+                jest.advanceTimersByTime(300);
+                expect(save).toHaveBeenLastCalledWith(state);
+
+                window.isMinimized.mockReturnValue(true);
+                window.isMaximized.mockReturnValue(false);
+                tracker.flush();
+                expect(save).toHaveBeenLastCalledWith(state);
+
+                window.isMinimized.mockReturnValue(false);
+                window.isFullScreen.mockReturnValue(true);
+                window.getNormalBounds.mockReturnValue({ x: 0, y: 0, width: 1440, height: 900 });
+                tracker.flush();
+                expect(save).toHaveBeenLastCalledWith(state);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
     });
 
     // -----------------------------------------------------------------------

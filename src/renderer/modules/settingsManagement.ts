@@ -669,6 +669,26 @@ export async function saveSettings(): Promise<void> {
     const enablePreviewFeatures = Object.values(previewFeatures).some((enabled) => enabled === true);
     const marketplaceSources = collectMarketplaceSourcesFromSettingsPanel();
     const nugetFeeds = collectNuGetFeedsFromSettingsPanel();
+    for (const source of marketplaceSources) {
+        if (source.type !== "private") continue;
+
+        let validUrl = false;
+        try {
+            const url = new URL(source.url || "");
+            validUrl = url.protocol === "http:" || url.protocol === "https:";
+        } catch {
+            // Invalid or missing URL.
+        }
+
+        if (!validUrl) {
+            await window.toolboxAPI.utils.showNotification({
+                title: "Invalid Marketplace URL",
+                body: "Enter a valid HTTP or HTTPS URL for each private marketplace source.",
+                type: "error",
+            });
+            return;
+        }
+    }
     const sentryTelemetryConsent = normalizeTelemetryConsent(sentryTelemetryConsentSelect?.value);
     const proxy = collectProxySettingsFromPanel();
 

@@ -187,10 +187,16 @@ export interface DataverseHeaderConsentRecord {
     revokedAt?: string;
 }
 
+export interface MainWindowState {
+    bounds: { x: number; y: number; width: number; height: number };
+    isMaximized: boolean;
+}
+
 /**
  * User settings for the ToolBox application
  */
 export interface UserSettings {
+    mainWindowState?: MainWindowState;
     lastAppOpenedAt?: string;
     previousAppOpenedAt?: string;
     theme: Theme;
