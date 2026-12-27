@@ -668,27 +668,9 @@ export async function saveSettings(): Promise<void> {
     const previewFeatures = collectPreviewFeatureFlagsFromSettingsPanel();
     const enablePreviewFeatures = Object.values(previewFeatures).some((enabled) => enabled === true);
     const marketplaceSources = collectMarketplaceSourcesFromSettingsPanel();
+    if (!validateUrls(marketplaceSources, "Marketplace")) return;
     const nugetFeeds = collectNuGetFeedsFromSettingsPanel();
-    for (const source of marketplaceSources) {
-        if (source.type !== "private") continue;
-
-        let validUrl = false;
-        try {
-            const url = new URL(source.url || "");
-            validUrl = url.protocol === "http:" || url.protocol === "https:";
-        } catch {
-            // Invalid or missing URL.
-        }
-
-        if (!validUrl) {
-            await window.toolboxAPI.utils.showNotification({
-                title: "Invalid Marketplace URL",
-                body: "Enter a valid HTTP or HTTPS URL for each private marketplace source.",
-                type: "error",
-            });
-            return;
-        }
-    }
+    if (!validateUrls(nugetFeeds, "NuGet Feed")) return;
     const sentryTelemetryConsent = normalizeTelemetryConsent(sentryTelemetryConsentSelect?.value);
     const proxy = collectProxySettingsFromPanel();
 
@@ -820,6 +802,28 @@ export async function saveSettings(): Promise<void> {
         }
     }
     // If no changes, do nothing (no notification shown)
+}
+
+function validateUrls(sources: { url: string }[], name: string): boolean {
+    for (const source of sources) {
+        let validUrl = false;
+        try {
+            const url = new URL(source.url || "");
+            validUrl = url.protocol === "http:" || url.protocol === "https:";
+        } catch {
+            // Invalid or missing URL.
+        }
+
+        if (!validUrl) {
+            window.toolboxAPI.utils.showNotification({
+                title: `Invalid ${name} URL`,
+                body: `Enter a valid HTTP or HTTPS URL for each ${name}.`,
+                type: "error",
+            });
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
