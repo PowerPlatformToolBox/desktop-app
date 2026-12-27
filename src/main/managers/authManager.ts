@@ -1428,7 +1428,7 @@ export class AuthManager {
         const authCodeUrl = await msalApp.getAuthCodeUrl({ scopes, redirectUri });
         // The default system browser is used; these sign-ins have no browser profile settings
         const browserContext = { id: cacheKey, name: cacheKey, url: "", environment: "Production", authenticationType: "external", createdAt: "" } as Connection;
-        const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, scopes, redirectUri, msalApp);
+        const authResult = await this.listenForAuthCodeAndValidate(port, authCodeUrl, browserContext, scopes, redirectUri, msalApp, this.authorityUrl(tenantId));
         return authResult.accessToken;
     }
 
