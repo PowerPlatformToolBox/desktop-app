@@ -69,7 +69,7 @@ describe("dotnet local package feed", () => {
         expect(() => validateDotNetLocalFeedDirectory("relative/feed")).toThrow(DotNetPackageSourceError);
 
         const alias = join(root, "feed-link");
-        await fs.symlink(feed, alias);
+        await fs.symlink(feed, alias, process.platform === "win32" ? "junction" : "dir");
         expect(() => validateDotNetLocalFeedDirectory(alias)).toThrow(DotNetPackageSourceError);
     });
 
@@ -97,7 +97,13 @@ describe("dotnet local package feed", () => {
 
         const outside = join(root, "outside.nupkg");
         await fs.writeFile(outside, "package bytes");
-        await fs.symlink(outside, packagePath);
+        try {
+            await fs.symlink(outside, packagePath, "file");
+        } catch (error) {
+            if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+            // Windows may prohibit symlinks for unprivileged users; hard links must also be rejected.
+            await fs.link(outside, packagePath);
+        }
         expect(captureError(() => resolveDotNetPackageSource(feed, declaration, false, true))).toMatchObject({ code: "FEED_DIRECTORY_INVALID" });
     });
 });
